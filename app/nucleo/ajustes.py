@@ -14,6 +14,8 @@ POR_DEFECTO = {
     "lna": 32,
     "vga": 22,
     "color": True,
+    "afc": True,                # corregir solo el corrimiento de frecuencia del VTX
+    "espectro": True,           # mostrar el panel de espectro
     "carpeta_grabaciones": "",  # vacio: grabaciones/ junto al programa
     "crf": 20,                  # calidad del mp4 (x264): menor = mejor y mas grande
 }

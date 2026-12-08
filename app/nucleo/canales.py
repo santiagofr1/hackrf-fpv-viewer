@@ -11,3 +11,14 @@ BANDAS = {
 
 def banda_de(mhz):
     return next((b for b, canales in BANDAS.items() if mhz in canales), "R")
+
+
+def nombres(mhz):
+    """Nombres de los canales (R1, A3...) que caen en esa frecuencia."""
+    return [f"{b}{c.index(mhz) + 1}" for b, c in BANDAS.items() if mhz in c]
+
+
+def canal_cercano(mhz, tolerancia=3.0):
+    """Nombre del canal estandar mas cercano a mhz si esta a menos de `tolerancia` MHz, o ''."""
+    mejor = min(((abs(f - mhz), f) for c in BANDAS.values() for f in c), default=None)
+    return (nombres(mejor[1]) or [""])[0] if mejor and mejor[0] <= tolerancia else ""

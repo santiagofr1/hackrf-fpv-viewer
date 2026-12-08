@@ -7,6 +7,7 @@ from PIL import Image
 
 from .grabacion import mp4 as G
 from .nucleo.canales import BANDAS
+from .nucleo import escaner as detector
 from .nucleo.motor import Motor
 
 ESPERA_VIDEO = 10       # segundos para que aparezca video antes de rendirse
@@ -55,14 +56,15 @@ def medir(a, cfg, motor):
 
 
 def calidad(a, cfg, motor):
-    print(f"{'t (s)':>6}{'Enganche %':>12}{'Líneas %':>10}{'SNR (dB)':>10}{'Perdidos':>10}")
+    print(f"{'t (s)':>6}{'Enganche %':>12}{'Líneas %':>10}{'SNR (dB)':>10}{'Perdidos':>10}{'AFC (kHz)':>11}")
     inicio, visto = time.monotonic(), None
     while time.monotonic() - inicio < a.cantidad and not motor.error:
         q = motor.calidad
         if q is not None and q is not visto:
             visto = q
             snr = f"{q[2]:.1f}" if q[2] is not None else "-"
-            print(f"{time.monotonic() - inicio:>6.1f}{q[0]:>12}{q[1]:>10}{snr:>10}{q[3]:>10}")
+            afc = f"{round(motor.afc[1] / 1000):+d}" if motor.afc[0] else "apagado"
+            print(f"{time.monotonic() - inicio:>6.1f}{q[0]:>12}{q[1]:>10}{snr:>10}{q[3]:>10}{afc:>11}")
         time.sleep(0.02)
     if motor.error:
         _avisar(motor.error)
@@ -129,7 +131,29 @@ def fotos(a, cfg, motor):
     return 0
 
 
-ACCIONES = {"medir": medir, "calidad": calidad, "video": video, "iq": iq, "fotos": fotos}
+def escanear(a, cfg, motor):
+    """Escanea la banda una vez y lista las senales de video encontradas."""
+    if not _esperar(lambda: motor.cuadros > 0 or motor.calidad is not None, ESPERA_VIDEO, motor):
+        _avisar(motor.error or "El motor no responde")
+        return 1
+    antes = motor.barridos
+    motor.escanear()
+    if not _esperar(lambda: motor.barridos > antes, 15, motor):
+        _avisar(motor.error or "El escaneo no terminó")
+        return 1
+    if motor.barrido_listo is None:
+        _avisar("El escaneo se cortó o no se pudo hacer (¿se está grabando IQ?)")
+        return 1
+    _, senales = detector.analizar(motor.barrido_listo)
+    print(f"{'#':<3}{'MHz':>8}{'dB s/ruido':>12}{'Ancho MHz':>11}  Canal")
+    for i, s in enumerate(senales, 1):
+        print(f"{i:<3}{s.mhz:>8.1f}{s.db:>12.1f}{s.ancho:>11.1f}  {s.canal or '-'}")
+    if not senales:
+        print("No se encontró ninguna señal de video")
+    return 0
+
+
+ACCIONES = {"medir": medir, "calidad": calidad, "video": video, "iq": iq, "fotos": fotos, "escanear": escanear}
 
 
 def correr(a, cfg, argumentos):

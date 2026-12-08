@@ -1,6 +1,7 @@
 """Maneja el motor en C: lo compila, lo arranca y habla su protocolo (ver motor/io/protocolo.h)."""
 import math
 import struct
+from array import array
 import subprocess
 import threading
 from pathlib import Path
@@ -46,6 +47,20 @@ def calidad(datos):
     return campos, lineas, None if math.isnan(snr) else snr, perdidos
 
 
+def espectro(datos):
+    """Mensaje 'S' -> (modo: 0 vivo, 1 salto del escaner, 2 fin; centro MHz; indice; total; dB por bin)."""
+    modo, centro, indice, total, n = struct.unpack_from("<BdBBH", datos)
+    bins = array("f")
+    bins.frombytes(datos[13:13 + 4 * n])
+    return modo, centro, indice, total, bins
+
+
+def afc(datos):
+    """Mensaje 'A' -> (activo, corrimiento en Hz que se esta corrigiendo)."""
+    activo, hz = struct.unpack("<Bf", datos)
+    return bool(activo), hz
+
+
 def grabacion(datos):
     """Mensaje 'R' -> (estado: 0 parada, 1 grabando, 2 error; bytes; bloques descartados; texto)."""
     estado, bytes_, descartados = struct.unpack_from("<BQI", datos)
@@ -62,6 +77,13 @@ class Motor:
         self.nivel = None       # (nivel medio, satura)
         self.calidad = None     # ver calidad(); None hasta el primer informe
         self.grabacion = (0, 0, 0, "")      # ver grabacion()
+        self.espectro = None    # (centro MHz, dB por bin) de la ventana sintonizada, el ultimo
+        self.espectros = 0      # cuantos llegaron
+        self.afc = (False, 0.0)     # ver afc()
+        self.barrido = []       # saltos [(centro MHz, dB por bin)] del escaneo en curso
+        self.barrido_avance = (0, 0)    # (saltos hechos, total) del escaneo en curso
+        self.barrido_listo = None   # saltos del ultimo escaneo terminado (None si se corto o fue vacio)
+        self.barridos = 0       # cuantos escaneos terminaron o se cortaron
         self.error = ""
         self.cuadros = 0
         self.al_cuadro = []     # funciones que reciben cada cuadro (desde el hilo lector)
@@ -83,11 +105,35 @@ class Motor:
                 self.nivel = struct.unpack("<f?", datos)
             elif tipo == b"Q":
                 self.calidad = calidad(datos)
+            elif tipo == b"S":
+                self._espectro(espectro(datos))
+            elif tipo == b"A":
+                self.afc = afc(datos)
             elif tipo == b"R":
                 self.grabacion = grabacion(datos)
             elif tipo == b"X":
                 self.error = datos.decode(errors="replace")
         self.error = self.error or "el motor se cerro"
+
+    def _espectro(self, e):
+        modo, centro, indice, total, bins = e
+        if modo == 0:
+            self.espectro = (centro, bins)
+            self.espectros += 1
+        elif modo == 1:
+            if indice == 0:
+                self.barrido = []
+            self.barrido.append((centro, bins))
+            self.barrido_avance = (indice + 1, total)
+        else:                   # fin: completo si se hicieron todos los saltos
+            self.barrido_listo = self.barrido if total and indice >= total else None
+            self.barrido = []
+            self.barrido_avance = (0, 0)
+            self.barridos += 1
+
+    def escanear(self, auto=False):
+        """Pide un escaneo de la banda; con auto el motor lo rechaza si hay video."""
+        self.orden("escanear", *(("auto",) if auto else ()))
 
     def orden(self, *partes):
         try:

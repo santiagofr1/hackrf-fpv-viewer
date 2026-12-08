@@ -70,6 +70,7 @@ class BarraEstado(tk.Canvas):
 
     def actualizar(self, datos, forzar=False):
         """datos = dict(error, aviso, video, norma, fps, nivel, satura, lna, vga,
+        afc = (activo, kHz corridos),
         calidad = (enganche campos %, enganche lineas %, SNR dB o None, perdidos) o None,
         grabando = lista de textos de las grabaciones en curso, grab_error)."""
         if datos is None:
@@ -128,6 +129,9 @@ class BarraEstado(tk.Canvas):
         perdidos = q[3] if q else 0
         x = self._dato(x + 22, cy, "Perdidos", str(perdidos) if q else "–",
                        T.AVISO if perdidos else T.APAGADO if not q else T.TEXTO)
+        activo, khz = datos["afc"]
+        x = self._dato(x + 22, cy, "AFC", f"{khz:+d} kHz" if activo else "apagado",
+                       T.APAGADO if not activo else T.AVISO if abs(khz) >= 1800 else T.TEXTO)
         derecha = ancho - 20
         for texto in reversed(datos["grabando"]):
             t = self._t(derecha, cy, texto, "numero", T.TEXTO, "e")
