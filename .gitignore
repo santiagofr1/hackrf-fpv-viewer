@@ -1,0 +1,14 @@
+# Compiled engine
+motor/fpv_motor
+*.o
+
+# Python
+__pycache__/
+*.pyc
+
+# Saved snapshots and IQ recordings (large, may contain private footage)
+capturas/
+*.bin
+*.iq
+*.cu8
+*.cs8
