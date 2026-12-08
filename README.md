@@ -13,6 +13,12 @@ Receive only, nothing is ever transmitted.
   above the noise floor. Channels with a signal are shown in green.
 - Low latency: about 17 ms from the end of a field to the screen, measured.
   The signal processing is written in C; the window is Python/Tkinter.
+- Live spectrum and waterfall of the tuned window (±8 MHz), with the tuned frequency
+  and the standard channels marked.
+- Band scanner: finds FM video carriers anywhere in 5620–5960 MHz (not only on the standard
+  channels) and lists them with their strength; click one to tune it.
+- AFC: follows the carrier when a cheap VTX drifts (up to ±2 MHz) by correcting the signal
+  digitally, without retuning.
 - Signal quality readout: sync lock, SNR and lost fields, measured by the engine.
   On pure noise it reads 0 lock and no SNR.
 - Records what is on screen to mp4 (needs `ffmpeg`) and the raw radio signal as
@@ -41,6 +47,7 @@ sudo apt install build-essential libhackrf-dev python3-tk python3-pil python3-nu
 python3 visor.py                     # live, on the last channel used (first run: R1, 5658 MHz)
 python3 visor.py -f 5732             # start on another frequency (MHz)
 python3 visor.py --norma pal         # force PAL (auto, pal, ntsc)
+python3 visor.py --sin-afc           # AFC off
 python3 visor.py --archivo take.bin  # play an IQ recording (int8, 16 MS/s)
 python3 visor.py --archivo take.sigmf-meta   # or a SigMF recording (ci8, 16 MS/s)
 ```
@@ -54,12 +61,65 @@ Close other programs that use the HackRF (SDR++, GQRX) first.
 | Left / Right | fine tuning, 1 MHz steps |
 | Up / Down | gain |
 | `c` | color on/off |
+| `e` | scan the whole band (cuts the video for about a second) |
+| `a` | AFC on/off |
+| `p` | show or hide the spectrum panel |
 | `s` | save a snapshot to `capturas/` |
 | `r` | record video to `grabaciones/` (mp4) |
 | `i` | record raw IQ to `grabaciones/` (SigMF) |
 | `q` | quit |
 
 The interface text is in Spanish.
+
+### Spectrum panel
+
+Under the video, on by default (`p` or the *Espectro* switch, remembered). Two views:
+
+- **Ventana**: what the radio sees around the tuned frequency, ±8 MHz: a line with the level
+  in dB above the noise floor, and a waterfall under it (newest at the top). The dashed line is
+  the tuned frequency; the small ticks are the standard channels that fall in the window. It
+  costs nothing on the radio (no retuning): the engine computes a 1024-point FFT (Hann window,
+  28 averaged per spectrum, about 17 spectra per second) from the same samples it demodulates.
+  The DC spike of the HackRF is removed before the FFT.
+- **Banda**: after a scan, the power profile of the whole band with the signals found
+  numbered, and a list below. Click an entry (or its marker) to tune it.
+
+### Band scanner
+
+`e` (or the *Escanear* button) hops across 5620–5960 MHz in 12 MHz steps, measures the
+spectrum at each hop and builds the band profile. **The video is interrupted while it runs**
+(29 hops, about half a second to a second; the video area says so). It is refused while IQ is
+being recorded, and tuning something cuts it short.
+
+When there has been no video for 4 seconds it also scans by itself, at most once every 45 s;
+it never does that while there is video (the engine refuses too). A scan only needs a manual
+`e` if there is video on screen.
+
+How a signal is told from the rest: the hops are stitched on one grid (each point comes from
+the hop it is closest to the centre of; the 7 bins around each hop centre, where the HackRF
+DC spike is, are interpolated), smoothed over 2 MHz and compared with the noise floor (20th
+percentile of the profile). A peak counts if it is at least 6 dB above the floor and its
+width, measured 20 dB below the peak (or 6 dB above the floor, whichever is higher), is at
+least 4 MHz. FM video makes a hump 8 to 10 MHz wide; a CW spur or an interference line is
+about 2 MHz after smoothing and is dropped. Peaks closer than 12 MHz are one signal. The
+reported frequency is the centre of mass of the hump plus a small fixed correction, so it
+is within about 1 MHz of the channel; the nearest standard channel is named if it is within
+±3 MHz. Detection is in `app/nucleo/escaner.py`, so it can be tested on synthetic profiles.
+
+### AFC
+
+Cheap VTXs drift hundreds of kHz, and 5.8 GHz video needs the carrier near the centre of
+the 7 MHz filter. With AFC on (the default, `a` to toggle, remembered) the engine measures,
+on every decoded field, the demodulated level of the back porch (the blanking level right
+after the sync pulse and burst). That level does not depend on the picture, and a VTX that
+is centered puts it at a known frequency (about −1.7 MHz in the demodulator, measured on a real
+VTX); the difference is the carrier offset. Taking the median over the field's lines makes
+it robust against noise. The error is integrated slowly (15 % per field, at most 150 kHz per
+field, so it takes about half a second to lock), limited to ±2 MHz, and corrected by mixing
+the IQ with a complex exponential just before the demodulator, so the radio is never
+retuned. Fields that did not lock (less than 70 % of the sync pulses in place) are ignored.
+Tuning by hand resets the correction. The status bar shows the offset being corrected, in
+kHz, and turns amber near the limit.
 
 ### Signal quality
 
@@ -113,9 +173,10 @@ python3 visor.py --sin-ventana calidad -n 10        # lock / SNR / lost fields, 
 python3 visor.py --sin-ventana video -n 30          # 30 s to mp4 (needs ffmpeg)
 python3 visor.py --sin-ventana iq -n 30 --salida /data    # 30 s of IQ with SigMF metadata
 python3 visor.py --sin-ventana fotos -n 5           # 5 consecutive frames as PNG
+python3 visor.py --sin-ventana escanear             # scan the band and list the signals found
 ```
 
-`-n` is seconds (or frames for `fotos`), `--salida` the destination folder. The exit code
+`calidad` also prints the AFC offset in kHz (`--sin-afc` turns the AFC off). `-n` is seconds (or frames for `fotos`), `--salida` the destination folder. The exit code
 is 0 on success, 1 if no video or the engine failed, 2 for a bad option and 3 if
 `ffmpeg` is missing. Frequency, gain and the other options work as in the window.
 
@@ -123,8 +184,11 @@ is 0 on success, 1 if no video or the engine failed, 2 for a bad option and 3 if
 
 ```
 HackRF ─► radio ─► demod ─► sincro ─► color ─► protocolo ─► Python window
-            │                                      ▲
-            └──────────► medidor (channel levels) ─┘
+            │        ▲  │                              ▲
+            │        └── afc (mixes the IQ)            │
+            ├─► espectro (live FFT) ───────────────────┤
+            └─► medidor (channel levels) / escaner ────┘
+                          └── both hop through salto
 ```
 
 | File | Responsibility |
@@ -134,23 +198,45 @@ HackRF ─► radio ─► demod ─► sincro ─► color ─► protocolo ─
 | `motor/dsp/sincro.c` | finds fields and lines, detects PAL/NTSC |
 | `motor/dsp/color.c` | turns lines into RGB pixels (PAL/NTSC color decoding) |
 | `motor/dsp/calidad.c` | sync lock, SNR and lost fields |
+| `motor/dsp/espectro.c` | 1024-point radix-2 FFT and averaged power spectrum |
+| `motor/dsp/afc.c` | carrier offset estimate from the back porch level, correction loop |
 | `motor/dsp/filtros.c`, `motor/dsp/norma.h` | FIR filters and video standard parameters |
 | `motor/io/grabador_iq.c` | IQ recording to disk (own thread) and SigMF metadata |
 | `motor/io/protocolo.c` | commands in, frames, levels, quality and recording status out |
+| `motor/salto.c` | retune and wait for the HackRF to settle (12 ms), shared by the two below |
 | `motor/medidor.c` | measures every channel by hopping briefly |
+| `motor/escaner.c` | hops across the band and sends one spectrum per hop |
 | `motor/main.c` | wires the layers together |
 | `app/nucleo/motor.py` | builds, starts and talks to the engine |
 | `app/nucleo/ajustes.py` | saved settings |
-| `app/nucleo/canales.py` | channel table |
+| `app/nucleo/canales.py` | channel table, nearest channel name |
+| `app/nucleo/escaner.py` | band profile from the hop spectra and detection of video carriers |
 | `app/grabacion/mp4.py` | video recording through `ffmpeg` |
 | `app/grabacion/sigmf.py` | opening SigMF recordings |
 | `app/ui/ventana.py` | main window, wires the interface together |
+| `app/ui/espectro.py`, `app/ui/cascada.py` | spectrum panel (line, waterfall, band profile, signal list) |
+| `app/ui/escaneo.py` | window part that handles scanning, the AFC and panel switches |
 | `app/ui/video.py`, `app/ui/widgets.py`, `app/ui/tema.py` | video view and status bar, controls, colors and fonts |
 | `app/cli.py` | headless mode |
 
 The engine is a separate process. It reads commands on stdin (`frec`,
-`ganancia`, `norma`, `color`, `canales`, `grabar_iq`, `salir`) and writes binary messages on
-stdout; the format is documented in `motor/io/protocolo.h`.
+`ganancia`, `norma`, `color`, `canales`, `grabar_iq`, `espectro 0|1`, `afc 0|1`,
+`escanear [auto] [INI FIN PASO]`, `salir`) and writes binary messages on stdout; the format is
+documented in `motor/io/protocolo.h`. The messages added for the spectrum, the scanner and
+the AFC:
+
+- `S` spectrum: mode u8 (0 live, 1 scan hop, 2 end of scan), centre float64 (MHz), index u8,
+  total u8, n u16 and n float32 dB relative to full scale. The 1024 bins cover the centre
+  ±8 MHz, 15.625 kHz each, bin 512 being the centre. Live spectra are sent only after
+  `espectro 1`. Mode 2 has no bins; `index < total` means the scan was cut short, and
+  `total = 0` that it was refused (video on screen with `auto`, or IQ being recorded).
+- `A` AFC: active u8 and the offset being corrected, float32 Hz, every 0.5 s.
+- `escanear auto` is the variant the window uses when there is no video: the engine refuses it
+  if a field was decoded in the last second.
+
+On the command line the engine also takes `-A` (AFC on from the start) and `-S` (live spectrum
+on from the start), which are what the tests use since file playback without waits does not
+read commands.
 
 ## Limitations
 
@@ -158,6 +244,11 @@ stdout; the format is documented in `motor/io/protocolo.h`.
   means hopping away for about 12 ms and losing a field or two. With no video
   on screen every channel is measured every 2 s; while watching video, every
   10 s, to keep the picture smooth.
+- A scan, or a measuring hop, cannot show the video: the single tuner is busy. The scan is
+  short on purpose (29 hops of about 15 ms plus the retune time of the radio).
+- The AFC assumes the blanking level of a centered VTX (−1.7 MHz in the demodulator). A VTX
+  with a very different deviation settles a few hundred kHz off, which is harmless; the scanner's
+  centre frequency has the same kind of uncertainty (about 1 MHz).
 - One field is shown at a time (half vertical resolution, no deinterlacing).
 - The picture is clean with a strong signal; FPV goggles still cope better with
   weak ones.
@@ -166,14 +257,19 @@ stdout; the format is documented in `motor/io/protocolo.h`.
 
 ```bash
 python3 tests/test_motor.py     # decoding
-python3 tests/test_fase1.py     # quality, recording, settings, headless mode (about a minute)
+python3 tests/test_fase1.py     # quality, recording, settings, headless mode (about a minute and a half)
+python3 tests/test_fase2.py     # FFT, spectrum, scanner, AFC, window in a virtual X server (about a minute)
 ```
 
 They generate synthetic PAL and NTSC color bars, modulate them in FM and check
 the decoded colors, with and without noise, and that pure noise yields no video, no
 lock and no SNR. They also check that an IQ recording plays back identically, that
 video recording keeps its timing (with a fake `ffmpeg`), the settings file and the
-headless mode. No radio is needed.
+headless mode. The second suite checks the FFT against numpy, the spectrum messages, the
+detection of carriers on synthetic bands (several video carriers, CW spurs and the DC spike),
+the scan sequence of the engine, and that the AFC measures and corrects offsets of +700 kHz,
+−1.2 MHz and +1.8 MHz (and that without it a −1.2 MHz offset ruins the colors). The window test
+needs `xvfb-run` and never opens a window on your screen. No radio is needed.
 
 ## License
 
