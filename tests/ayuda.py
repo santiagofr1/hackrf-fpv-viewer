@@ -39,7 +39,12 @@ def audio_pcm(iq, *extra):
 
 
 def informes_calidad(iq):
-    return [motor.calidad(d) for t, d in mensajes(iq) if t == b"Q"]
+    return informes_calidad_con(iq)
+
+
+def informes_calidad_con(iq, *extra):
+    """Informes 'Q' de calidad (ver motor.calidad) corriendo el motor con esas opciones."""
+    return [motor.calidad(d) for t, d in mensajes(iq, *extra) if t == b"Q"]
 
 
 def ffmpeg_falso(carpeta, demora=0):

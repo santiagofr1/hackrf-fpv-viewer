@@ -123,3 +123,16 @@ int ruido_campo(int nivel, const Campo *c, const CampoGuardado *ref, uint8_t *rg
     ruido_brillo(rgb, alto * ANCHO, y);         /* el brillo guardado es el de la salida */
     return rellenadas;
 }
+
+#define SNR_NADA 30.0f          /* dB: desde aca la imagen esta limpia */
+#define SNR_SUAVE 20.0f         /* dB: desde aca alcanza la reduccion suave */
+#define HISTERESIS 2.0f
+
+int ruido_auto_nivel(int actual, float snr)
+{
+    float h_nada = actual == 0 ? -HISTERESIS : HISTERESIS;      /* mas dificil entrar que salir */
+    float h_suave = actual == 1 ? -HISTERESIS : actual == 2 ? HISTERESIS : 0;
+    if (snr >= SNR_NADA + h_nada)
+        return 0;
+    return snr >= SNR_SUAVE + h_suave ? 1 : 2;
+}

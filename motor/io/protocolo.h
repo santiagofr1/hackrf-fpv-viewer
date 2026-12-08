@@ -12,7 +12,9 @@
  *                lock_campos u8 (0-100, % de campos esperados que se decodificaron, ultimo s),
  *                lock_lineas u8 (0-100, % de lineas con su sync horizontal en su lugar),
  *                snr float32 (dB sync-a-negro sobre ruido; NaN si no hay video que medir),
- *                perdidos u32 (campos perdidos desde que engancho; se borra al sintonizar)
+ *                perdidos u32 (campos perdidos desde que engancho; se borra al sintonizar),
+ *                ruido u8 (0, 1 o 2: la reduccion de ruido que se esta aplicando; en automatico
+ *                la elige el motor segun la SNR)
  *   'R' grabacion IQ: estado u8 (0 parada, 1 grabando, 2 error), bytes u64,
  *                descartados u32 (bloques que no entraron en la cola), texto (el error, si hay).
  *                Se envia al cambiar el estado y cada 0.5 s mientras graba.
@@ -31,9 +33,12 @@
  *   deint 0|1|2      cuadro: 0 campo (menor latencia), 1 bob, 2 tejido con movimiento. En 1 y 2 el
  *                    mensaje 'V' trae el doble de lineas (576 en PAL, 480 en NTSC); la norma
  *                    sigue siendo la del campo.
- *   ruido 0|1|2      reduccion de ruido temporal: 0 no, 1 suave, 2 fuerte
+ *   ruido 0|1|2|3    reduccion de ruido temporal: 0 no, 1 suave, 2 fuerte, 3 automatico (suave
+ *                    o fuerte segun la SNR medida: >= 30 dB nada, 20-30 suave, < 20 fuerte, con
+ *                    histeresis de 2 dB y a lo sumo un cambio cada 2 s)
  *   deenfasis 0|1    estante de desenfasis (-6 dB arriba de 2 MHz) sobre el video demodulado
- *   audio 0|1        audio FM de la subportadora; subportadora MHZ  elige 5.5, 6.0 o 6.5
+ *   audio 0|1        audio FM de la subportadora; subportadora MHZ  elige 5.5, 6.0 o 6.5, y
+ *                    subportadora auto prueba una tras otra hasta detectarla (1 s cada una)
  *   escanear salta de a PASO MHz entre INI y FIN (default 5620 5960 12), manda un 'S' modo 1 por
  *   salto y uno modo 2 al final, y vuelve a la frecuencia sintonizada. Con `auto` no hace nada
  *   (solo manda el modo 2 vacio) si hubo video en el ultimo segundo; tampoco escanea mientras
@@ -77,7 +82,8 @@ int protocolo_ordenes(Ajustes *a);
 void protocolo_video(int norma, int ancho, int alto, const uint8_t *rgb);
 void protocolo_niveles(const double *mhz, const float *db, int n);
 void protocolo_estado(float nivel, int satura);
-void protocolo_calidad(int lock_campos, int lock_lineas, int hay_snr, float snr, unsigned perdidos);
+void protocolo_calidad(int lock_campos, int lock_lineas, int hay_snr, float snr, unsigned perdidos,
+                        int ruido);
 void protocolo_grabacion(int estado, uint64_t bytes, uint32_t descartados, const char *texto);
 #define PROTO_ESP_VIVO 0
 #define PROTO_ESP_SALTO 1

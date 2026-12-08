@@ -148,10 +148,11 @@ void protocolo_estado(float nivel, int satura)
     fflush(stdout);
 }
 
-void protocolo_calidad(int lock_campos, int lock_lineas, int hay_snr, float snr, unsigned perdidos)
+void protocolo_calidad(int lock_campos, int lock_lineas, int hay_snr, float snr, unsigned perdidos,
+                        int ruido)
 {
     uint32_t sin_dato = 0x7fc00000u;    /* NaN, escrito a mano: -ffast-math no lo respeta */
-    cabecera('Q', 10);
+    cabecera('Q', 11);
     fputc(lock_campos, stdout);
     fputc(lock_lineas, stdout);
     if (hay_snr)
@@ -160,6 +161,7 @@ void protocolo_calidad(int lock_campos, int lock_lineas, int hay_snr, float snr,
         fwrite(&sin_dato, 4, 1, stdout);
     uint32_t p = perdidos;
     fwrite(&p, 4, 1, stdout);
+    fputc(ruido, stdout);
     fflush(stdout);
 }
 

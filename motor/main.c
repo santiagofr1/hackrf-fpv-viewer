@@ -18,6 +18,7 @@
 #include "norma.h"
 #include "protocolo.h"
 #include "radio.h"
+#include "ruido.h"
 #include "sincro.h"
 
 #define BLOQUE (2 * BLOQUE_MAX)     /* bytes: 2 ms de senal */
@@ -27,6 +28,65 @@ static Demod demod;
 static Afc afc;
 static Cuadro cuadro;
 static Audio *audio;
+
+/* Reduccion de ruido automatica: nivel segun la SNR suavizada, con histeresis (ruido_auto_nivel)
+ * y a lo sumo un cambio cada ESPERA_RUIDO informes (0.5 s cada uno). */
+#define ESPERA_RUIDO 4
+static int ruido_nivel;         /* nivel que se esta aplicando en modo automatico */
+static int ruido_espera;
+static int ruido_medido;        /* ya hay una SNR suavizada */
+static float ruido_snr;
+
+static void ruido_reiniciar(void)
+{
+    ruido_nivel = ruido_espera = ruido_medido = 0;
+}
+
+static void ruido_informe(const Calidad *q)
+{
+    if (ruido_espera > 0)
+        ruido_espera--;
+    if (!q->hay_snr)
+        return;
+    ruido_snr = ruido_medido ? ruido_snr + 0.5f * (q->snr - ruido_snr) : q->snr;
+    int nuevo = ruido_auto_nivel(ruido_nivel, ruido_snr);
+    if (nuevo != ruido_nivel && (ruido_espera == 0 || !ruido_medido)) {
+        ruido_nivel = nuevo;
+        ruido_espera = ESPERA_RUIDO;
+    }
+    ruido_medido = 1;
+}
+
+static int ruido_efectivo(const Ajustes *a)
+{
+    return a->ruido == RUIDO_AUTO ? ruido_nivel : a->ruido;
+}
+
+/* Audio: con subportadora 0 (auto) se prueba 6.5, 6.0 y 5.5 MHz hasta que una se detecta; si
+ * deja de verse mas de ~1 s, se vuelve a buscar. */
+static const double SUBPORTADORAS[] = { 6.5, 6.0, 5.5 };
+#define BLOQUES_SIN_PORTADORA 500   /* 1 s: un bloque son 2 ms */
+static int sub_auto, sub_indice, sin_portadora;
+
+static void audio_aplicar(const Ajustes *a)
+{
+    sub_auto = a->subportadora <= 0;
+    sin_portadora = 0;
+    audio_configurar(audio, a->audio, sub_auto ? SUBPORTADORAS[sub_indice] : a->subportadora);
+}
+
+static void audio_buscar(int portadora, const Ajustes *a)
+{
+    if (!sub_auto || portadora) {
+        sin_portadora = 0;
+        return;
+    }
+    if (++sin_portadora >= BLOQUES_SIN_PORTADORA) {
+        sub_indice = (sub_indice + 1) % 3;
+        sin_portadora = 0;
+        audio_configurar(audio, a->audio, SUBPORTADORAS[sub_indice]);
+    }
+}
 
 /* Tiempos (-T): cuanto tarda cada etapa, para medir el costo de las opciones. */
 static int medir_tiempos;
@@ -97,7 +157,7 @@ static void dibujar_campos(const Ajustes *a, uint64_t pos)
             /* muestra IQ (del reloj de la radio) donde termino este campo */
             uint64_t t = pos / 2 + BLOQUE_MAX - (uint64_t)(ventana.nv - campo.consumido);
             int alto;
-            const uint8_t *img = cuadro_procesar(&cuadro, a->deint, a->ruido, &campo, t, rgb, &alto);
+            const uint8_t *img = cuadro_procesar(&cuadro, a->deint, ruido_efectivo(a), &campo, t, rgb, &alto);
             double t2 = medir_tiempos ? ahora_ms() : 0;
             audio_desenfasis(audio, campo.norma->tipo == NORMA_NTSC ? 75 : 50);
             protocolo_video(campo.norma->tipo, ANCHO, alto, img);
@@ -134,7 +194,7 @@ int main(int argc, char **argv)
                   .subportadora = 6.5 };
     const char *archivo = NULL, *grabar = NULL;
     int rapido = 0, invertir = 0, op;
-    while ((op = getopt(argc, argv, "f:l:g:a:G:riASd:n:eU:T")) != -1) {
+    while ((op = getopt(argc, argv, "f:l:g:a:G:riASd:n:eU:TC")) != -1) {
         switch (op) {
         case 'f': a.mhz = atof(optarg); break;
         case 'l': a.lna = atoi(optarg); break;
@@ -146,12 +206,13 @@ int main(int argc, char **argv)
         case 'A': afc.activo = 1; break;
         case 'S': a.espectro = 1; break;
         case 'd': a.deint = atoi(optarg); break;
-        case 'n': a.ruido = atoi(optarg); break;
+        case 'n': a.ruido = atoi(optarg); break;        /* 3 = automatico */
         case 'e': a.deenfasis = 1; break;
-        case 'U': a.audio = 1; a.subportadora = atof(optarg); break;
+        case 'U': a.audio = 1; a.subportadora = atof(optarg); break;    /* 0 o "auto": busca sola */
+        case 'C': a.color = 0; break;
         case 'T': medir_tiempos = 1; break;
         default:
-            fprintf(stderr, "uso: %s [-f MHz] [-l LNA] [-g VGA] [-a archivo [-r]] [-G salida.sigmf-data] [-i] [-A] [-S] [-d 0|1|2] [-n 0|1|2] [-e] [-U MHz] [-T]\n", argv[0]);
+            fprintf(stderr, "uso: %s [-f MHz] [-l LNA] [-g VGA] [-a archivo [-r]] [-G salida.sigmf-data] [-i] [-A] [-S] [-d 0|1|2] [-n 0|1|2|3] [-e] [-U MHz|auto] [-C] [-T]\n", argv[0]);
             return 2;
         }
     }
@@ -159,7 +220,7 @@ int main(int argc, char **argv)
     demod_iniciar(&demod, invertir);
     color_iniciar();
     audio = audio_crear();
-    audio_configurar(audio, a.audio, a.subportadora);
+    audio_aplicar(&a);
     if (!radio_abrir(archivo, rapido && archivo, a.mhz, a.lna, a.vga)) {
         protocolo_error(radio_error());
         return 1;
@@ -188,7 +249,7 @@ int main(int argc, char **argv)
                 informar_grabacion(1);
             }
             if (cambios & CAMBIO_AUDIO)
-                audio_configurar(audio, a.audio, a.subportadora);
+                audio_aplicar(&a);
             if (cambios & CAMBIO_GANANCIA)
                 radio_ganancia(a.lna, a.vga);
             if (cambios & CAMBIO_CANALES)
@@ -205,6 +266,7 @@ int main(int argc, char **argv)
                 radio_sintonizar(a.mhz);
                 grabador_frecuencia(a.mhz, radio_recibidos());
                 calidad_reiniciar();
+                ruido_reiniciar();
                 medidor_sintonizado(a.mhz);
                 demod_reiniciar(&demod, &ventana);
             }
@@ -240,6 +302,7 @@ int main(int argc, char **argv)
                 static int16_t pcm[AUDIO_MAX];
                 int portadora, np = audio_procesar(audio, ventana.v + ventana.nv - BLOQUE_MAX,
                                                    BLOQUE_MAX, pcm, &portadora);
+                audio_buscar(portadora, &a);
                 if (np > 0)
                     protocolo_audio(portadora, pcm, np);
             }
@@ -251,7 +314,9 @@ int main(int argc, char **argv)
             dibujar_campos(&a, pos);
             Calidad q;
             if (calidad_resultado(&q)) {
-                protocolo_calidad(q.lock_campos, q.lock_lineas, q.hay_snr, q.snr, q.perdidos);
+                ruido_informe(&q);
+                protocolo_calidad(q.lock_campos, q.lock_lineas, q.hay_snr, q.snr, q.perdidos,
+                                  ruido_efectivo(&a));
                 protocolo_afc(afc.activo, (float)afc.offset);
                 informar_grabacion(0);
             }

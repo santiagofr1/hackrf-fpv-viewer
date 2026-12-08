@@ -9,6 +9,10 @@
 
 #define PIXELES (ANCHO * ALTO_MAX)
 
+/* Nivel pedido por la interfaz: ademas de 0 nada, 1 suave y 2 fuerte, 3 = automatico (segun la
+ * relacion senal/ruido medida, ver ruido_auto_nivel). */
+#define RUIDO_AUTO 3
+
 typedef struct {
     uint8_t rgb[PIXELES * 3];   /* salida del campo (ya sin ruido) */
     uint8_t y[PIXELES];         /* su brillo */
@@ -28,5 +32,10 @@ int ruido_diferencia(const uint8_t *a, const uint8_t *b, int alto, uint8_t *s);
  * nivel 1 = suave, 2 = fuerte. Tambien rellena con `ref` las lineas sin sync (y con nivel 2 las
  * muy ruidosas). `y` es el brillo del campo actual (se calcula aca). Devuelve lineas rellenadas. */
 int ruido_campo(int nivel, const Campo *c, const CampoGuardado *ref, uint8_t *rgb, uint8_t *y);
+
+/* Nivel automatico (0, 1 o 2) para una relacion senal/ruido `snr` (dB) ya suavizada, sabiendo el
+ * nivel `actual`. Nada desde 30 dB, suave entre 20 y 30, fuerte debajo de 20; para no oscilar
+ * en el borde, el umbral se corre 2 dB hacia el nivel actual (histeresis). */
+int ruido_auto_nivel(int actual, float snr);
 
 #endif
