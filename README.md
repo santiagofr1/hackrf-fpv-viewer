@@ -4,7 +4,7 @@ Watch analog 5.8 GHz FPV video live on your computer with a HackRF One:
 PAL or NTSC, in color, with signal strength shown for every channel.
 Receive only, nothing is ever transmitted.
 
-![Viewer decoding a PAL test pattern, channel panel on the right](docs/screenshot.png)
+![Live picture from a real drone on R1, waterfall of the tuned window below, channel list on the right](docs/screenshot.jpg)
 
 ## Features
 
@@ -177,9 +177,15 @@ to make room and stays 4:3). The *Window* / *Band* selector at its top right cho
   costs nothing on the radio (no retuning): the engine computes a 1024-point FFT (Hann window,
   28 averaged per spectrum, about 17 spectra per second) from the same samples it demodulates.
   The DC spike of the HackRF is removed before the FFT.
-- **Band**: the whole band as a waterfall too: every completed scan adds a row at the top (8
-  pixels tall) and the history scrolls down. The signals found by the latest scan are marked
-  with their frequency; click one to tune it (the window never tunes by itself).
+- **Band**: the whole band (5620–5960 MHz) as a live waterfall, about 4 rows per second, built
+  without ever interrupting the video: the tuned window comes from the live spectrum, every
+  other channel from the spectrum the engine takes at each channel-level hop, and with no video
+  the automatic band scans fill everything in. Parts not measured yet stay dark, and older data
+  fades slightly. The colour scale follows the noise floor, so noise stays dark and a video
+  carrier stands out. The tuned carrier and the signals found by the latest scan are marked with
+  their frequency; click a found signal to tune it (the window never tunes by itself).
+
+![Band view while watching: the drone on R1 stands out, the other channels are measured between frames](docs/band.jpg)
 
 ### Band scanner
 
