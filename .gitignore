@@ -12,3 +12,7 @@ capturas/
 *.iq
 *.cu8
 *.cs8
+
+# DVR and IQ recordings (large, may contain private footage)
+grabaciones/
+*.sigmf-data
