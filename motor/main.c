@@ -4,9 +4,12 @@
 #include <stdlib.h>
 #include <unistd.h>
 
+#include "afc.h"
 #include "calidad.h"
 #include "color.h"
 #include "demod.h"
+#include "escaner.h"
+#include "espectro.h"
 #include "grabador_iq.h"
 #include "medidor.h"
 #include "norma.h"
@@ -18,6 +21,35 @@
 
 static Ventana ventana;
 static Demod demod;
+static Afc afc;
+
+#define BLOQUES_POR_ESPECTRO 28     /* unos 17 espectros por segundo, cada uno promedia 28 FFT */
+
+/* Espectro en vivo de la ventana sintonizada: una FFT por bloque, promediadas. */
+static void informar_espectro(const uint8_t *iq, double mhz)
+{
+    static Espectro e;
+    static float db[ESP_N];
+    espectro_bloque(&e, (const int8_t *)iq, BLOQUE_MAX);
+    if (e.cuenta >= BLOQUES_POR_ESPECTRO) {
+        espectro_db(&e, db);
+        protocolo_espectro(PROTO_ESP_VIVO, mhz, 0, 0, db, ESP_N);
+    }
+}
+
+/* Empieza un escaneo de banda, salvo que haya que respetar el video o la grabacion. */
+static void iniciar_escaneo(const Ajustes *a, uint64_t pos)
+{
+    uint64_t bytes;
+    uint32_t descartados;
+    if ((a->esc_auto && medidor_con_video(pos))
+        || grabador_estado(&bytes, &descartados) == GRAB_GRABANDO) {
+        protocolo_espectro(PROTO_ESP_FIN, 0, 0, 0, NULL, 0);
+        return;
+    }
+    medidor_sintonizado(a->mhz);        /* deja al medidor quieto */
+    escaner_iniciar(a->esc_ini, a->esc_fin, a->esc_paso, a->mhz);
+}
 
 static void informar_nivel(const uint8_t *iq, uint64_t pos)
 {
@@ -42,6 +74,7 @@ static void dibujar_campos(const Ajustes *a, uint64_t pos)
     while ((r = sincro_buscar(&ventana, a->norma, &campo)) != SINCRO_FALTAN) {
         if (r == SINCRO_CAMPO && color_dibujar(&ventana, &campo, a->color, rgb)) {
             calidad_campo(&ventana, &campo);
+            afc_campo(&afc, &demod, &ventana, &campo);
             protocolo_video(campo.norma->tipo, ANCHO, campo.norma->alto, rgb);
             medidor_campo(pos);
         }
@@ -70,7 +103,7 @@ int main(int argc, char **argv)
     Ajustes a = { .mhz = 5658, .lna = 32, .vga = 22, .norma = NORMA_AUTO, .color = 1 };
     const char *archivo = NULL, *grabar = NULL;
     int rapido = 0, invertir = 0, op;
-    while ((op = getopt(argc, argv, "f:l:g:a:G:ri")) != -1) {
+    while ((op = getopt(argc, argv, "f:l:g:a:G:riAS")) != -1) {
         switch (op) {
         case 'f': a.mhz = atof(optarg); break;
         case 'l': a.lna = atoi(optarg); break;
@@ -79,8 +112,10 @@ int main(int argc, char **argv)
         case 'G': grabar = optarg; break;
         case 'r': rapido = 1; break;
         case 'i': invertir = 1; break;
+        case 'A': afc.activo = 1; break;
+        case 'S': a.espectro = 1; break;
         default:
-            fprintf(stderr, "uso: %s [-f MHz] [-l LNA] [-g VGA] [-a archivo [-r]] [-G salida.sigmf-data] [-i]\n", argv[0]);
+            fprintf(stderr, "uso: %s [-f MHz] [-l LNA] [-g VGA] [-a archivo [-r]] [-G salida.sigmf-data] [-i] [-A] [-S]\n", argv[0]);
             return 2;
         }
     }
@@ -118,13 +153,23 @@ int main(int argc, char **argv)
                 radio_ganancia(a.lna, a.vga);
             if (cambios & CAMBIO_CANALES)
                 medidor_canales(a.canales, a.n_canales);
+            if (cambios & CAMBIO_AFC) {
+                afc.activo = a.afc;
+                if (!afc.activo)
+                    afc_reiniciar(&afc, &demod);
+            }
+            if (cambios & CAMBIO_FREC)
+                afc_reiniciar(&afc, &demod);
             if (cambios & (CAMBIO_FREC | CAMBIO_CANALES)) {
+                escaner_cancelar();
                 radio_sintonizar(a.mhz);
                 grabador_frecuencia(a.mhz, radio_recibidos());
                 calidad_reiniciar();
                 medidor_sintonizado(a.mhz);
                 demod_reiniciar(&demod, &ventana);
             }
+            if (cambios & CAMBIO_ESCANEAR)
+                iniciar_escaneo(&a, pos);
         }
 
         int r = radio_leer(bloque, BLOQUE, &pos);
@@ -136,7 +181,8 @@ int main(int argc, char **argv)
         if (!r)
             continue;
 
-        UsoBloque uso = medidor_bloque(bloque, BLOQUE, pos);
+        UsoBloque uso = escaner_activo() ? escaner_bloque(bloque, BLOQUE, pos)
+                                         : medidor_bloque(bloque, BLOQUE, pos);
         if (uso != MEDIDOR_OCUPADO) {
             if (uso == MEDIDOR_VOLVIO || pos != esperada)
                 demod_reiniciar(&demod, &ventana);
@@ -144,11 +190,14 @@ int main(int argc, char **argv)
             grabador_bloque(bloque, BLOQUE, pos);
             calidad_muestras(BLOQUE_MAX);
             informar_nivel(bloque, pos);
+            if (a.espectro)
+                informar_espectro(bloque, a.mhz);
             demod_procesar(&demod, (const int8_t *)bloque, BLOQUE_MAX, &ventana);
             dibujar_campos(&a, pos);
             Calidad q;
             if (calidad_resultado(&q)) {
                 protocolo_calidad(q.lock_campos, q.lock_lineas, q.hay_snr, q.snr, q.perdidos);
+                protocolo_afc(afc.activo, (float)afc.offset);
                 informar_grabacion(0);
             }
         }

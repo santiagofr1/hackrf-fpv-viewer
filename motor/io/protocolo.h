@@ -16,7 +16,19 @@
  *   'R' grabacion IQ: estado u8 (0 parada, 1 grabando, 2 error), bytes u64,
  *                descartados u32 (bloques que no entraron en la cola), texto (el error, si hay).
  *                Se envia al cambiar el estado y cada 0.5 s mientras graba.
- *   'X' error:   texto */
+ *   'S' espectro: modo u8 (0 vivo, 1 salto del escaner, 2 fin del escaner), centro float64 (MHz),
+ *                indice u8, total u8 (saltos hechos / saltos del escaner; 0 en vivo),
+ *                n u16, n x float32 dB respecto de plena escala. Son ESP_N=1024 bins que cubren
+ *                centro +-8 MHz (15.625 kHz cada uno; el bin n/2 es el centro). En vivo se envia
+ *                unas 17 veces por segundo, si se pidio con `espectro 1`. El modo 2 no trae bins
+ *                (n = 0); indice < total significa que el escaneo se corto.
+ *   'A' AFC:     activo u8, corrimiento float32 (Hz que se esta corrigiendo), cada 0.5 s
+ *   'X' error:   texto
+ * Entrada, ademas: espectro 0|1 | afc 0|1 | escanear [auto] [INI FIN PASO]
+ *   escanear salta de a PASO MHz entre INI y FIN (default 5620 5960 12), manda un 'S' modo 1 por
+ *   salto y uno modo 2 al final, y vuelve a la frecuencia sintonizada. Con `auto` no hace nada
+ *   (solo manda el modo 2 vacio) si hubo video en el ultimo segundo; tampoco escanea mientras
+ *   se graba IQ. */
 #ifndef PROTOCOLO_H
 #define PROTOCOLO_H
 
@@ -31,6 +43,10 @@ typedef struct {
     int color;
     double canales[MAX_CANALES];
     int n_canales;
+    int espectro;       /* mandar el espectro en vivo */
+    int afc;
+    double esc_ini, esc_fin, esc_paso;
+    int esc_auto;
     int grabar_iq;      /* 1 = empezar, 0 = parar */
     char ruta_iq[512];
 } Ajustes;
@@ -40,6 +56,8 @@ typedef struct {
 #define CAMBIO_CANALES 4
 #define CAMBIO_SALIR 8
 #define CAMBIO_GRABAR 16
+#define CAMBIO_AFC 32
+#define CAMBIO_ESCANEAR 64
 
 /* Lee las ordenes pendientes sin bloquear y devuelve que cambio. */
 int protocolo_ordenes(Ajustes *a);
@@ -48,6 +66,11 @@ void protocolo_niveles(const double *mhz, const float *db, int n);
 void protocolo_estado(float nivel, int satura);
 void protocolo_calidad(int lock_campos, int lock_lineas, int hay_snr, float snr, unsigned perdidos);
 void protocolo_grabacion(int estado, uint64_t bytes, uint32_t descartados, const char *texto);
+#define PROTO_ESP_VIVO 0
+#define PROTO_ESP_SALTO 1
+#define PROTO_ESP_FIN 2
+void protocolo_espectro(int modo, double centro, int indice, int total, const float *db, int n);
+void protocolo_afc(int activo, float offset_hz);
 void protocolo_error(const char *texto);
 
 #endif

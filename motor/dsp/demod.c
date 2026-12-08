@@ -4,13 +4,24 @@
 #include <string.h>
 
 #include "filtros.h"
+#include "norma.h"
 
 void demod_iniciar(Demod *d, int invertir)
 {
     memset(d, 0, sizeof *d);
     d->invertir = invertir;
+    d->fase_r = 1;
     filtro_pasabajos(d->h_iq, TAPS_IQ, 7.0e6);      /* saca ruido fuera del canal */
     filtro_pasabajos(d->h_luma, TAPS_LUMA, 3.0e6);  /* saca el color */
+}
+
+void demod_desplazar(Demod *d, double hz)
+{
+    d->giro = 2 * M_PI * hz / FS;
+    for (int k = 0; k < TRAMO; k++) {
+        d->tabla_r[k] = (float)cos(d->giro * k);
+        d->tabla_i[k] = (float)-sin(d->giro * k);
+    }
 }
 
 void demod_reiniciar(Demod *d, Ventana *w)
@@ -55,6 +66,35 @@ void demod_procesar(Demod *d, const int8_t *iq, int n, Ventana *w)
     for (int k = 0; k < n; k++) {
         ei[TAPS_IQ - 1 + k] = iq[2 * k] - d->dc_i;
         eq[TAPS_IQ - 1 + k] = iq[2 * k + 1] - d->dc_q;
+    }
+    if (d->giro != 0) {         /* mezcla con e^(-j giro k): corre la portadora al centro */
+        double pr = d->fase_r, pi = d->fase_i, cr = cos(d->giro * TRAMO), ci = -sin(d->giro * TRAMO);
+        for (int t = 0; t < n; t += TRAMO) {
+            float fr = (float)pr, fi_ = (float)pi;
+            int m = n - t < TRAMO ? n - t : TRAMO;
+            for (int k = 0; k < m; k++) {
+                float r = fr * d->tabla_r[k] - fi_ * d->tabla_i[k];
+                float s = fr * d->tabla_i[k] + fi_ * d->tabla_r[k];
+                float x = ei[TAPS_IQ - 1 + t + k], y = eq[TAPS_IQ - 1 + t + k];
+                ei[TAPS_IQ - 1 + t + k] = x * r - y * s;
+                eq[TAPS_IQ - 1 + t + k] = x * s + y * r;
+            }
+            double tr = pr * cr - pi * ci;
+            pi = pr * ci + pi * cr;
+            pr = tr;
+        }
+        /* el ultimo tramo puede ser corto: la fase sigue desde n, no desde un multiplo de TRAMO */
+        if (n % TRAMO) {
+            int m = n % TRAMO;
+            double ang = d->giro * (TRAMO - m);
+            double a_r = cos(ang), a_i = sin(ang);      /* deshace lo que sobro */
+            double tr = pr * a_r - pi * a_i;
+            pi = pr * a_i + pi * a_r;
+            pr = tr;
+        }
+        double mod = 1 / sqrt(pr * pr + pi * pi);       /* evita que la amplitud se desvie */
+        d->fase_r = pr * mod;
+        d->fase_i = pi * mod;
     }
     memcpy(d->cola_i, ei + n, sizeof d->cola_i);
     memcpy(d->cola_q, eq + n, sizeof d->cola_q);

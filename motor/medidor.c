@@ -5,10 +5,10 @@
 
 #include "filtros.h"
 #include "radio.h"
+#include "salto.h"
 
 #define RONDA_S 2.0             /* ronda completa de canales sin video en pantalla */
 #define RONDA_VIDEO_S 10.0      /* ronda completa mientras se ve video: menos tirones */
-#define ESPERA (262144 + 131072)    /* bytes a descartar despues de resintonizar (12 ms) */
 #define MUESTRA 65536           /* bytes que se miden */
 #define TAPS 31
 
@@ -16,7 +16,7 @@ static double canal[MAX_CANALES], elegido;
 static float potencia[MAX_CANALES], actual;
 static int total, turno, lista;
 static enum { QUIETO, YENDO, VOLVIENDO } estado;
-static uint64_t desde, proximo, ultimo_campo;
+static uint64_t proximo, ultimo_campo;
 static int hubo_campo, en_pausa;
 
 void medidor_campo(uint64_t pos)
@@ -81,23 +81,22 @@ static void terminar_turno(void)
 UsoBloque medidor_bloque(const uint8_t *iq, size_t n, uint64_t pos)
 {
     if (estado == YENDO) {
-        if (pos < desde)
+        if (!salto_asentado(pos))
             return MEDIDOR_OCUPADO;
         potencia[turno] = medir(iq, n);
-        radio_sintonizar(elegido);
-        desde = radio_recibidos() + ESPERA;
+        salto_ir(elegido);
         estado = VOLVIENDO;
         terminar_turno();
         return MEDIDOR_OCUPADO;
     }
     if (estado == VOLVIENDO) {
-        if (pos < desde)
+        if (!salto_asentado(pos))
             return MEDIDOR_OCUPADO;
         estado = QUIETO;
         return MEDIDOR_VOLVIO;
     }
     if (total && !en_pausa && pos >= proximo) {
-        int con_video = hubo_campo && pos - ultimo_campo < BYTES_POR_SEGUNDO;
+        int con_video = medidor_con_video(pos);
         double ronda = con_video ? RONDA_VIDEO_S : RONDA_S;
         proximo = pos + (uint64_t)(ronda / total * BYTES_POR_SEGUNDO);
         if (fabs(canal[turno] - elegido) < 0.5) {   /* el elegido no necesita salto */
@@ -105,13 +104,17 @@ UsoBloque medidor_bloque(const uint8_t *iq, size_t n, uint64_t pos)
             potencia[turno] = actual;
             terminar_turno();
         } else {
-            radio_sintonizar(canal[turno]);
-            desde = radio_recibidos() + ESPERA;
+            salto_ir(canal[turno]);
             estado = YENDO;
             return MEDIDOR_OCUPADO;
         }
     }
     return MEDIDOR_VIDEO;
+}
+
+int medidor_con_video(uint64_t pos)
+{
+    return hubo_campo && pos - ultimo_campo < BYTES_POR_SEGUNDO;
 }
 
 int medidor_resultado(double *mhz, float *db)

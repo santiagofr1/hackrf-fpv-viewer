@@ -21,9 +21,31 @@ static int orden(char *linea, Ajustes *a)
         snprintf(a->ruta_iq, sizeof a->ruta_iq, "%s", ruta ? ruta : "");
         return CAMBIO_GRABAR;
     }
+    if (!strcmp(que, "escanear")) {
+        double v[3] = { 0 };
+        int n = 0;
+        char *t;
+        a->esc_auto = 0;
+        while ((t = strtok(NULL, " "))) {
+            if (!strcmp(t, "auto"))
+                a->esc_auto = 1;
+            else if (n < 3)
+                v[n++] = atof(t);
+        }
+        a->esc_ini = n == 3 ? v[0] : 5620;
+        a->esc_fin = n == 3 ? v[1] : 5960;
+        a->esc_paso = n == 3 && v[2] > 0 ? v[2] : 12;
+        return CAMBIO_ESCANEAR;
+    }
     char *arg = strtok(NULL, " ");
     if (!arg)
         return 0;
+    if (!strcmp(que, "espectro"))
+        a->espectro = atoi(arg);
+    if (!strcmp(que, "afc")) {
+        a->afc = atoi(arg);
+        return CAMBIO_AFC;
+    }
     if (!strcmp(que, "frec")) {
         a->mhz = atof(arg);
         return CAMBIO_FREC;
@@ -134,6 +156,28 @@ void protocolo_grabacion(int estado, uint64_t bytes, uint32_t descartados, const
     fwrite(&bytes, 8, 1, stdout);
     fwrite(&descartados, 4, 1, stdout);
     fputs(texto, stdout);
+    fflush(stdout);
+}
+
+void protocolo_espectro(int modo, double centro, int indice, int total, const float *db, int n)
+{
+    uint16_t cuantos = (uint16_t)n;
+    cabecera('S', (uint32_t)(13 + 4 * n));
+    fputc(modo, stdout);
+    fwrite(&centro, 8, 1, stdout);
+    fputc(indice, stdout);
+    fputc(total, stdout);
+    fwrite(&cuantos, 2, 1, stdout);
+    if (n)
+        fwrite(db, 4, (size_t)n, stdout);
+    fflush(stdout);
+}
+
+void protocolo_afc(int activo, float offset_hz)
+{
+    cabecera('A', 5);
+    fputc(activo, stdout);
+    fwrite(&offset_hz, 4, 1, stdout);
     fflush(stdout);
 }
 

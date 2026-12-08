@@ -20,6 +20,8 @@ void medidor_sintonizado(double mhz);
 void medidor_pausar(int pausa);
 /* Avisa que salio un campo de video (con video se mide menos seguido). */
 void medidor_campo(uint64_t pos);
+/* 1 si salio un campo de video en el ultimo segundo. */
+int medidor_con_video(uint64_t pos);
 UsoBloque medidor_bloque(const uint8_t *iq, size_t n, uint64_t pos);
 /* Si hay una ronda nueva completa copia canales y dB sobre el ruido y devuelve n. */
 int medidor_resultado(double *mhz, float *db);

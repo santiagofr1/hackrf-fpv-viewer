@@ -7,6 +7,7 @@
 #define VENTANA_MAX (1 << 20)   /* muestras: unos 3 campos */
 #define BLOQUE_MAX 32768        /* muestras IQ por llamada */
 #define TAPS_IQ 31
+#define TRAMO 256               /* muestras que comparten una fase en la mezcla */
 #define TAPS_LUMA 63
 
 typedef struct {
@@ -21,9 +22,14 @@ typedef struct {
     float prev_i, prev_q;
     float dc_i, dc_q;
     int invertir;
+    double giro;                /* rad/muestra que se le resta a la senal (AFC) */
+    double fase_r, fase_i;      /* fase del oscilador de esa resta, al inicio del bloque */
+    float tabla_r[TRAMO], tabla_i[TRAMO];   /* e^(-j giro k), k = 0..TRAMO-1 */
 } Demod;
 
 void demod_iniciar(Demod *d, int invertir);
+/* Corrige un corrimiento de frecuencia: resta hz a la senal antes de demodular. */
+void demod_desplazar(Demod *d, double hz);
 /* Olvida la historia (despues de un corte en la senal). */
 void demod_reiniciar(Demod *d, Ventana *w);
 /* Agrega n muestras IQ (2*n bytes) al final de la ventana. */
