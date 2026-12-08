@@ -15,7 +15,7 @@ RANGO_DB = 50.0             # alto de la linea, de piso-3 a piso+47
 CASCADA = (Y1 + 4, Y1 + 58)
 EJE_VIVO, EJE_BANDA = Y1 + 62, Y1 + 6
 FILAS_Y = (Y1 + 24, Y1 + 54)    # filas de la lista de senales (modo banda)
-POR_FILA = 4
+ANCHO_FICHA = 170           # ancho minimo de cada ficha de la lista (define cuantas por fila)
 SUAVE = 0.12                # filtro del piso de ruido mostrado
 
 
@@ -123,13 +123,15 @@ class PanelEspectro(tk.Canvas):
         self.create_text(X0 - 30, CAB // 2 + 1, text="Espectro", font=T.F["etiqueta"],
                          fill=T.APAGADO, anchor="w", tags="cab")
         a, b = self._rango()
+        angosto = self.ancho < 820
         if self.progreso:
-            texto, color = f"Escaneando la banda  {self.progreso[0]} de {self.progreso[1]}", T.AVISO
+            texto, color = (f"Escaneando {self.progreso[0]}/{self.progreso[1]}" if angosto else
+                            f"Escaneando la banda  {self.progreso[0]} de {self.progreso[1]}"), T.AVISO
         elif self.modo == "banda" and not self.perfil:
             texto, color = "sin escaneo todavía", T.TENUE
         elif self.modo == "banda":
             n = len(self.senales)
-            texto = f"{a:.0f} – {b:.0f} MHz   {n} señal{'es' if n != 1 else ''}"
+            texto = f"{a:.0f} – {b:.0f} MHz   " + (str(n) if angosto else f"{n} señal{'es' if n != 1 else ''}")
             color = T.TEXTO if n else T.APAGADO
         else:
             texto, color = f"{a:.0f} – {b:.0f} MHz", T.APAGADO
@@ -237,7 +239,7 @@ class PanelEspectro(tk.Canvas):
         f0, paso, db = self.perfil
         cols = columnas(db, self.pw)
         self._pintar_linea(cols)
-        for i, s in enumerate(self.senales[:POR_FILA * 2]):
+        for i, s in enumerate(self.senales[:self._por_fila() * 2]):
             x = self._x(s.mhz)
             self.create_line(x, Y0 + 20, x, Y1, fill=T.BIEN, dash=(2, 3), tags="senales")
             self.create_image(x, Y0 + 12, image=T.punto(16, T.BIEN), tags="senales")
@@ -245,11 +247,15 @@ class PanelEspectro(tk.Canvas):
                              fill=T.FONDO, tags="senales")
         self._lista()
 
+    def _por_fila(self):
+        return max(2, min(4, (self.pw + 8) // (ANCHO_FICHA + 8)))
+
     def _lista(self):
-        ancho = (self.pw - 3 * 8) // POR_FILA
-        for i, s in enumerate(self.senales[:POR_FILA * 2]):
-            x0 = X0 + (i % POR_FILA) * (ancho + 8)
-            y0 = FILAS_Y[i // POR_FILA] - 12
+        fila = self._por_fila()
+        ancho = (self.pw - (fila - 1) * 8) // fila
+        for i, s in enumerate(self.senales[:fila * 2]):
+            x0 = X0 + (i % fila) * (ancho + 8)
+            y0 = FILAS_Y[i // fila] - 12
             activa = self.sintonizado is not None and abs(s.mhz - self.sintonizado) < 1
             self.create_image(x0, y0, anchor="nw", tags="senales", image=T.caja(
                 ancho, 24, 6, T.ACENTO_FONDO if activa else T.ELEVADO, T.ACENTO if activa else T.LINEA))
@@ -264,9 +270,9 @@ class PanelEspectro(tk.Canvas):
             self.create_text(x0 + ancho - 8, cy, text=f"+{s.db:.0f} dB", font=T.F["numero"],
                              fill=T.BIEN, anchor="e", tags="senales")
             self._fichas.append((x0, y0, x0 + ancho, y0 + 24, s.mhz))
-        if len(self.senales) > POR_FILA * 2:
+        if len(self.senales) > fila * 2:
             self.create_text(X0 + self.pw, FILAS_Y[1] + 22, anchor="e", tags="senales",
-                             text=f"y {len(self.senales) - POR_FILA * 2} más, más débiles",
+                             text=f"y {len(self.senales) - fila * 2} más, más débiles",
                              font=T.F["chico"], fill=T.TENUE)
         elif not self.senales:
             self.create_text(X0 + self.pw // 2, FILAS_Y[0] + 6, tags="senales",
@@ -281,7 +287,7 @@ class PanelEspectro(tk.Canvas):
                 self.al_sintonizar(mhz)
                 return
         if Y0 <= evento.y < Y1 and self.senales:       # tambien se puede tocar el marcador
-            for s in self.senales[:POR_FILA * 2]:
+            for s in self.senales[:self._por_fila() * 2]:
                 if abs(self._x(s.mhz) - evento.x) < 10:
                     self.al_sintonizar(s.mhz)
                     return
