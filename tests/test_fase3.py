@@ -228,25 +228,26 @@ class RuidoAutomatico(unittest.TestCase):
 
     def test_una_imagen_limpia_queda_en_nada(self):
         for ruido in (0.0, 0.03):
-            n = self.niveles(gen("PAL", 1.5, None, ruido), "-n", "3")
+            n = self.niveles(np.tile(gen("PAL", 0.5, None, ruido), 3), "-n", "3")
             self.assertGreaterEqual(len(n), 2)
             self.assertGreaterEqual(min(s for s, _ in n), 30, "no era una senal limpia")
             self.assertEqual({r for _, r in n}, {0}, f"ruido {ruido}")
 
     def test_ruido_visible_da_suave_o_fuerte(self):
         for ruido, esperado in ((0.1, 1), (0.25, 2)):
-            n = self.niveles(gen("PAL", 1.5, None, ruido), "-n", "3")
+            n = self.niveles(np.tile(gen("PAL", 0.5, None, ruido), 3), "-n", "3")
             print(f"\n  ruido {ruido}: SNR {n[-1][0]:.1f} dB -> nivel {n[-1][1]}")
             self.assertEqual({r for _, r in n}, {esperado}, f"ruido {ruido}")
 
     def test_elegido_a_mano_manda_el_pedido(self):
-        iq = gen("PAL", 1.0, None, 0.0)
+        iq = np.tile(gen("PAL", 0.5, None, 0.0), 2)
         for pedido in "012":
             self.assertEqual({r for _, r in self.niveles(iq, "-n", pedido)}, {int(pedido)})
 
     def test_cambia_de_a_poco(self):
         # limpio y despues muy ruidoso: va de Nada a Fuerte por pasos, con 2 s entre cambios
-        iq = np.concatenate([gen("PAL", 1.5, None, 0.03)] + [gen("PAL", 1.5, None, 0.25)] * 3)
+        # trozos de 0.5 s repetidos: generar 1.5 s de una vez pasa los 4 GB de RAM
+        iq = np.concatenate([gen("PAL", 0.5, None, 0.03)] * 3 + [gen("PAL", 0.5, None, 0.25)] * 9)
         n = [r for _, r in self.niveles(iq, "-n", "3")]
         self.assertEqual(n[0], 0)
         self.assertEqual(n[-1], 2)
@@ -342,7 +343,7 @@ class AudioSubportadora(unittest.TestCase):
     @staticmethod
     def repetida(mhz, veces, **kw):
         """Un segundo de senal con audio repetido `veces` veces (generarla entera pesa mucho)."""
-        return np.tile(gen("PAL", 1.0, None, 0.1, (mhz * 1e6, 15, 1000, 25e3)), veces)
+        return np.tile(gen("PAL", 0.5, None, 0.1, (mhz * 1e6, 15, 1000, 25e3)), 2 * veces)
 
     def test_subportadora_automatica_las_encuentra_todas(self):
         # 6.5 se prueba primero; 6.0 y 5.5 despues de ~1 s sin detectar la anterior
@@ -360,7 +361,7 @@ class AudioSubportadora(unittest.TestCase):
         self.assertLess(primera * 0.002, 1.6)       # a lo sumo el segundo de 6.5 y el squelch
 
     def test_subportadora_automatica_sin_senal_es_silencio(self):
-        pcm, abierto = ayuda.audio_pcm(np.tile(gen("PAL", 1.0, None, 0.1), 3), "-U", "auto")
+        pcm, abierto = ayuda.audio_pcm(np.tile(gen("PAL", 0.5, None, 0.1), 6), "-U", "auto")
         self.assertGreater(len(pcm), 100000)
         self.assertEqual(int(np.abs(pcm).max()), 0)
         self.assertEqual(sum(abierto), 0)
@@ -567,7 +568,7 @@ class SinVentana(unittest.TestCase):
     def setUpClass(cls):
         motor.compilar()
         cls.dir = tempfile.TemporaryDirectory()
-        gen("PAL", 1.5, senal.escena_movil, 0.05, (6.5e6, 15, 1000, 25e3)).tofile(Path(cls.dir.name) / "a.bin")
+        np.tile(gen("PAL", 0.5, senal.escena_movil, 0.05, (6.5e6, 15, 1000, 25e3)), 3).tofile(Path(cls.dir.name) / "a.bin")
 
     @classmethod
     def tearDownClass(cls):
@@ -610,7 +611,7 @@ class SinVentana(unittest.TestCase):
             self.assertEqual(len(list(Path(d).glob("fpv_*.wav"))), 1)
 
     def test_costo_del_motor_por_campo(self):
-        iq = gen("PAL", 1.0, senal.escena_movil, 0.0)
+        iq = np.tile(gen("PAL", 0.5, senal.escena_movil, 0.0), 2)
         with tempfile.NamedTemporaryFile() as f:
             iq.tofile(f.name)
 
@@ -631,7 +632,7 @@ class SinVentana(unittest.TestCase):
 class Interfaz(unittest.TestCase):
     def test_controles_teclas_y_tamano_minimo(self):
         with tempfile.TemporaryDirectory() as d:
-            gen("PAL", 1.0, None, 0.0, (6.5e6, 15, 1000, 25e3)).tofile(Path(d) / "a.bin")
+            np.tile(gen("PAL", 0.5, None, 0.0, (6.5e6, 15, 1000, 25e3)), 2).tofile(Path(d) / "a.bin")
             codigo = f"""
 import sys, time
 sys.path.insert(0, {str(ayuda.RAIZ)!r})

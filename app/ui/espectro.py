@@ -115,7 +115,7 @@ class PanelEspectro(tk.Canvas):
         self.delete("cab")
         if not self.ancho:
             return
-        self.create_text(X0 - 30, CAB // 2 + 1, text="Espectro", font=T.F["etiqueta"],
+        self.create_text(X0 - 30, CAB // 2 + 1, text="Cascada", font=T.F["etiqueta"],
                          fill=T.APAGADO, anchor="w", tags="cab")
         a, b = self._rango()
         angosto = self.ancho < 820
