@@ -161,6 +161,7 @@ ResultadoSincro sincro_buscar(const Ventana *w, TipoNorma forzada, Campo *c)
     }
     if (nb < 60)
         return SINCRO_NADA;
+    c->lineas_bien = nb;
     for (int i = 0, k = 0; i < nm->alto; i++) {     /* interpolar las malas */
         while (k + 1 < nb && bien[k + 1] <= i)
             k++;

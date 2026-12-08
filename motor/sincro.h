@@ -9,6 +9,7 @@ typedef struct {
     const Norma *norma;
     double comienzo[ALTO_MAX];  /* muestra donde arranca cada linea */
     int consumido;              /* muestras que ya se pueden descartar */
+    int lineas_bien;            /* lineas cuyo sync horizontal cae donde se esperaba */
 } Campo;
 
 typedef enum {

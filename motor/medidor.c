@@ -17,7 +17,7 @@ static float potencia[MAX_CANALES], actual;
 static int total, turno, lista;
 static enum { QUIETO, YENDO, VOLVIENDO } estado;
 static uint64_t desde, proximo, ultimo_campo;
-static int hubo_campo;
+static int hubo_campo, en_pausa;
 
 void medidor_campo(uint64_t pos)
 {
@@ -58,6 +58,11 @@ void medidor_canales(const double *mhz, int n)
     turno = lista = 0;
 }
 
+void medidor_pausar(int pausa)
+{
+    en_pausa = pausa;
+}
+
 void medidor_sintonizado(double mhz)
 {
     elegido = mhz;
@@ -91,7 +96,7 @@ UsoBloque medidor_bloque(const uint8_t *iq, size_t n, uint64_t pos)
         estado = QUIETO;
         return MEDIDOR_VOLVIO;
     }
-    if (total && pos >= proximo) {
+    if (total && !en_pausa && pos >= proximo) {
         int con_video = hubo_campo && pos - ultimo_campo < BYTES_POR_SEGUNDO;
         double ronda = con_video ? RONDA_VIDEO_S : RONDA_S;
         proximo = pos + (uint64_t)(ronda / total * BYTES_POR_SEGUNDO);

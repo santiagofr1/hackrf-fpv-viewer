@@ -4,8 +4,10 @@
 #include <stdlib.h>
 #include <unistd.h>
 
+#include "calidad.h"
 #include "color.h"
 #include "demod.h"
+#include "grabador.h"
 #include "medidor.h"
 #include "norma.h"
 #include "protocolo.h"
@@ -39,6 +41,7 @@ static void dibujar_campos(const Ajustes *a, uint64_t pos)
     ResultadoSincro r;
     while ((r = sincro_buscar(&ventana, a->norma, &campo)) != SINCRO_FALTAN) {
         if (r == SINCRO_CAMPO && color_dibujar(&ventana, &campo, a->color, rgb)) {
+            calidad_campo(&ventana, &campo);
             protocolo_video(campo.norma->tipo, ANCHO, campo.norma->alto, rgb);
             medidor_campo(pos);
         }
@@ -46,21 +49,38 @@ static void dibujar_campos(const Ajustes *a, uint64_t pos)
     }
 }
 
+/* Informa el estado de la grabacion de IQ al cambiar y cada 0.5 s mientras graba. */
+static void informar_grabacion(int forzar)
+{
+    static int antes = GRAB_PARADO;
+    uint64_t bytes;
+    uint32_t descartados;
+    int e = grabador_estado(&bytes, &descartados);
+    if (e == GRAB_ERROR && antes == GRAB_GRABANDO)
+        grabador_detener();         /* cierra lo grabado hasta el error */
+    if (e != GRAB_GRABANDO)
+        medidor_pausar(0);
+    if (forzar || e != antes || e == GRAB_GRABANDO)
+        protocolo_grabacion(e, bytes, descartados, e == GRAB_ERROR ? grabador_error() : "");
+    antes = e;
+}
+
 int main(int argc, char **argv)
 {
     Ajustes a = { .mhz = 5658, .lna = 32, .vga = 22, .norma = NORMA_AUTO, .color = 1 };
-    const char *archivo = NULL;
+    const char *archivo = NULL, *grabar = NULL;
     int rapido = 0, invertir = 0, op;
-    while ((op = getopt(argc, argv, "f:l:g:a:ri")) != -1) {
+    while ((op = getopt(argc, argv, "f:l:g:a:G:ri")) != -1) {
         switch (op) {
         case 'f': a.mhz = atof(optarg); break;
         case 'l': a.lna = atoi(optarg); break;
         case 'g': a.vga = atoi(optarg); break;
         case 'a': archivo = optarg; break;
+        case 'G': grabar = optarg; break;
         case 'r': rapido = 1; break;
         case 'i': invertir = 1; break;
         default:
-            fprintf(stderr, "uso: %s [-f MHz] [-l LNA] [-g VGA] [-a archivo [-r]] [-i]\n", argv[0]);
+            fprintf(stderr, "uso: %s [-f MHz] [-l LNA] [-g VGA] [-a archivo [-r]] [-G salida.sigmf-data] [-i]\n", argv[0]);
             return 2;
         }
     }
@@ -72,6 +92,11 @@ int main(int argc, char **argv)
         return 1;
     }
     medidor_sintonizado(a.mhz);
+    if (grabar) {
+        medidor_pausar(1);
+        grabador_iniciar(grabar, a.mhz, rapido);
+        informar_grabacion(1);
+    }
 
     static uint8_t bloque[BLOQUE];
     uint64_t pos = 0, esperada = 0;
@@ -80,12 +105,23 @@ int main(int argc, char **argv)
             int cambios = protocolo_ordenes(&a);
             if (cambios & CAMBIO_SALIR)
                 break;
+            if (cambios & CAMBIO_GRABAR) {
+                if (a.grabar_iq && grabador_iniciar(a.ruta_iq, a.mhz, 0))
+                    medidor_pausar(1);
+                else if (!a.grabar_iq) {
+                    grabador_detener();
+                    medidor_pausar(0);
+                }
+                informar_grabacion(1);
+            }
             if (cambios & CAMBIO_GANANCIA)
                 radio_ganancia(a.lna, a.vga);
             if (cambios & CAMBIO_CANALES)
                 medidor_canales(a.canales, a.n_canales);
             if (cambios & (CAMBIO_FREC | CAMBIO_CANALES)) {
                 radio_sintonizar(a.mhz);
+                grabador_frecuencia(a.mhz, radio_recibidos());
+                calidad_reiniciar();
                 medidor_sintonizado(a.mhz);
                 demod_reiniciar(&demod, &ventana);
             }
@@ -105,9 +141,16 @@ int main(int argc, char **argv)
             if (uso == MEDIDOR_VOLVIO || pos != esperada)
                 demod_reiniciar(&demod, &ventana);
             esperada = pos + BLOQUE;
+            grabador_bloque(bloque, BLOQUE, pos);
+            calidad_muestras(BLOQUE_MAX);
             informar_nivel(bloque, pos);
             demod_procesar(&demod, (const int8_t *)bloque, BLOQUE_MAX, &ventana);
             dibujar_campos(&a, pos);
+            Calidad q;
+            if (calidad_resultado(&q)) {
+                protocolo_calidad(q.lock_campos, q.lock_lineas, q.hay_snr, q.snr, q.perdidos);
+                informar_grabacion(0);
+            }
         }
 
         double mhz[MAX_CANALES];
@@ -116,6 +159,8 @@ int main(int argc, char **argv)
         if (n)
             protocolo_niveles(mhz, db, n);
     }
+    grabador_detener();
+    informar_grabacion(0);
     radio_cerrar();
     return 0;
 }

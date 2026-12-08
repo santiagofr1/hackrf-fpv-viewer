@@ -11,11 +11,17 @@
 static int orden(char *linea, Ajustes *a)
 {
     char *que = strtok(linea, " ");
-    char *arg = strtok(NULL, " ");
     if (!que)
         return 0;
     if (!strcmp(que, "salir"))
         return CAMBIO_SALIR;
+    if (!strcmp(que, "grabar_iq")) {
+        char *ruta = strtok(NULL, "");      /* la ruta puede tener espacios */
+        a->grabar_iq = ruta && *ruta;
+        snprintf(a->ruta_iq, sizeof a->ruta_iq, "%s", ruta ? ruta : "");
+        return CAMBIO_GRABAR;
+    }
+    char *arg = strtok(NULL, " ");
     if (!arg)
         return 0;
     if (!strcmp(que, "frec")) {
@@ -103,6 +109,31 @@ void protocolo_estado(float nivel, int satura)
     cabecera('E', 5);
     fwrite(&nivel, 4, 1, stdout);
     fputc(satura, stdout);
+    fflush(stdout);
+}
+
+void protocolo_calidad(int lock_campos, int lock_lineas, int hay_snr, float snr, unsigned perdidos)
+{
+    uint32_t sin_dato = 0x7fc00000u;    /* NaN, escrito a mano: -ffast-math no lo respeta */
+    cabecera('Q', 10);
+    fputc(lock_campos, stdout);
+    fputc(lock_lineas, stdout);
+    if (hay_snr)
+        fwrite(&snr, 4, 1, stdout);
+    else
+        fwrite(&sin_dato, 4, 1, stdout);
+    uint32_t p = perdidos;
+    fwrite(&p, 4, 1, stdout);
+    fflush(stdout);
+}
+
+void protocolo_grabacion(int estado, uint64_t bytes, uint32_t descartados, const char *texto)
+{
+    cabecera('R', (uint32_t)(13 + strlen(texto)));
+    fputc(estado, stdout);
+    fwrite(&bytes, 8, 1, stdout);
+    fwrite(&descartados, 4, 1, stdout);
+    fputs(texto, stdout);
     fflush(stdout);
 }
 

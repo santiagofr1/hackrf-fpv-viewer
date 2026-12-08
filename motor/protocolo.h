@@ -1,11 +1,21 @@
 /* Comunicacion con la interfaz.
  * Entrada (stdin), una orden por linea:
  *   frec MHZ | ganancia LNA VGA | norma auto|pal|ntsc | color 0|1
- *   canales MHZ... | salir
+ *   canales MHZ... | grabar_iq [RUTA] | salir
+ *   grabar_iq RUTA empieza a grabar IQ crudo en RUTA (.sigmf-data) y escribe RUTA.sigmf-meta
+ *   al terminar; grabar_iq sin ruta corta. Mientras graba no se miden otros canales.
  * Salida (stdout): [tipo:1 byte][largo:uint32][datos]
  *   'V' video:   norma u8, ancho u16, alto u16, pixeles RGB
  *   'N' niveles: cantidad u8, y por canal MHz float32, dB float32
  *   'E' estado:  nivel float32, satura u8
+ *   'Q' calidad: (cada 0.5 s de senal procesada, haya video o no)
+ *                lock_campos u8 (0-100, % de campos esperados que se decodificaron, ultimo s),
+ *                lock_lineas u8 (0-100, % de lineas con su sync horizontal en su lugar),
+ *                snr float32 (dB sync-a-negro sobre ruido; NaN si no hay video que medir),
+ *                perdidos u32 (campos perdidos desde que engancho; se borra al sintonizar)
+ *   'R' grabacion IQ: estado u8 (0 parada, 1 grabando, 2 error), bytes u64,
+ *                descartados u32 (bloques que no entraron en la cola), texto (el error, si hay).
+ *                Se envia al cambiar el estado y cada 0.5 s mientras graba.
  *   'X' error:   texto */
 #ifndef PROTOCOLO_H
 #define PROTOCOLO_H
@@ -21,18 +31,23 @@ typedef struct {
     int color;
     double canales[MAX_CANALES];
     int n_canales;
+    int grabar_iq;      /* 1 = empezar, 0 = parar */
+    char ruta_iq[512];
 } Ajustes;
 
 #define CAMBIO_FREC 1
 #define CAMBIO_GANANCIA 2
 #define CAMBIO_CANALES 4
 #define CAMBIO_SALIR 8
+#define CAMBIO_GRABAR 16
 
 /* Lee las ordenes pendientes sin bloquear y devuelve que cambio. */
 int protocolo_ordenes(Ajustes *a);
 void protocolo_video(int norma, int ancho, int alto, const uint8_t *rgb);
 void protocolo_niveles(const double *mhz, const float *db, int n);
 void protocolo_estado(float nivel, int satura);
+void protocolo_calidad(int lock_campos, int lock_lineas, int hay_snr, float snr, unsigned perdidos);
+void protocolo_grabacion(int estado, uint64_t bytes, uint32_t descartados, const char *texto);
 void protocolo_error(const char *texto);
 
 #endif

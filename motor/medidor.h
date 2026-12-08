@@ -16,6 +16,8 @@ typedef enum {
 
 void medidor_canales(const double *mhz, int n);
 void medidor_sintonizado(double mhz);
+/* Con pausa no salta a otros canales (la grabacion de IQ necesita el canal fijo). */
+void medidor_pausar(int pausa);
 /* Avisa que salio un campo de video (con video se mide menos seguido). */
 void medidor_campo(uint64_t pos);
 UsoBloque medidor_bloque(const uint8_t *iq, size_t n, uint64_t pos);
