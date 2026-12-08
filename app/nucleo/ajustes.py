@@ -5,6 +5,9 @@ from pathlib import Path
 
 NORMAS = ("Auto", "PAL", "NTSC")
 BANDAS = ("R", "A", "B", "E", "F")
+DEINT = ("Campo", "Bob", "Cuadro")          # ver motor/dsp/cuadro.h: el indice es el modo del motor
+RUIDOS = ("Nada", "Suave", "Fuerte")
+SUBPORTADORAS = ("6.5", "6.0", "5.5")       # MHz sobre la portadora de video
 
 # valor por defecto de cada ajuste; el tipo del defecto sirve para validar lo guardado
 POR_DEFECTO = {
@@ -16,10 +19,16 @@ POR_DEFECTO = {
     "color": True,
     "afc": True,                # corregir solo el corrimiento de frecuencia del VTX
     "espectro": True,           # mostrar el panel de espectro
+    "deint": "Campo",           # Campo (menor latencia) | Bob | Cuadro (tejido con movimiento)
+    "ruido": "Nada",            # reduccion de ruido temporal: Nada | Suave | Fuerte
+    "deenfasis": False,         # desenfasis de video (para VTX con preenfasis)
+    "audio": False,             # audio de la subportadora, silenciado de fabrica
+    "subportadora": "6.5",
     "carpeta_grabaciones": "",  # vacio: grabaciones/ junto al programa
     "crf": 20,                  # calidad del mp4 (x264): menor = mejor y mas grande
 }
 
+OPCIONES = {"deint": DEINT, "ruido": RUIDOS, "subportadora": SUBPORTADORAS}
 RANGOS = {"freq": (4000, 7000), "lna": (0, 40), "vga": (0, 62), "crf": (0, 51)}
 
 
@@ -35,6 +44,8 @@ def _valido(clave, valor):
         return valor if valor in NORMAS else None
     if clave == "banda":
         return valor if valor in BANDAS else None
+    if clave in OPCIONES:
+        return valor if valor in OPCIONES[clave] else None
     if isinstance(defecto, bool):
         return valor if isinstance(valor, bool) else None
     if isinstance(defecto, int):

@@ -1,12 +1,15 @@
 /* Motor del visor FPV: une radio -> demodulador -> sincronismo -> color. Solo recibe. */
 #include <signal.h>
+#include <time.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <unistd.h>
 
 #include "afc.h"
+#include "audio.h"
 #include "calidad.h"
 #include "color.h"
+#include "cuadro.h"
 #include "demod.h"
 #include "escaner.h"
 #include "espectro.h"
@@ -22,6 +25,20 @@
 static Ventana ventana;
 static Demod demod;
 static Afc afc;
+static Cuadro cuadro;
+static Audio *audio;
+
+/* Tiempos (-T): cuanto tarda cada etapa, para medir el costo de las opciones. */
+static int medir_tiempos;
+static double t_cuadro, t_campos, t_demod, t_audio;
+static long n_campos, n_bloques;
+
+static double ahora_ms(void)
+{
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return t.tv_sec * 1e3 + t.tv_nsec * 1e-6;
+}
 
 #define BLOQUES_POR_ESPECTRO 28     /* unos 17 espectros por segundo, cada uno promedia 28 FFT */
 
@@ -72,11 +89,24 @@ static void dibujar_campos(const Ajustes *a, uint64_t pos)
     Campo campo;
     ResultadoSincro r;
     while ((r = sincro_buscar(&ventana, a->norma, &campo)) != SINCRO_FALTAN) {
+        double t0 = medir_tiempos ? ahora_ms() : 0;
         if (r == SINCRO_CAMPO && color_dibujar(&ventana, &campo, a->color, rgb)) {
             calidad_campo(&ventana, &campo);
             afc_campo(&afc, &demod, &ventana, &campo);
-            protocolo_video(campo.norma->tipo, ANCHO, campo.norma->alto, rgb);
+            double t1 = medir_tiempos ? ahora_ms() : 0;
+            /* muestra IQ (del reloj de la radio) donde termino este campo */
+            uint64_t t = pos / 2 + BLOQUE_MAX - (uint64_t)(ventana.nv - campo.consumido);
+            int alto;
+            const uint8_t *img = cuadro_procesar(&cuadro, a->deint, a->ruido, &campo, t, rgb, &alto);
+            double t2 = medir_tiempos ? ahora_ms() : 0;
+            audio_desenfasis(audio, campo.norma->tipo == NORMA_NTSC ? 75 : 50);
+            protocolo_video(campo.norma->tipo, ANCHO, alto, img);
             medidor_campo(pos);
+            if (medir_tiempos) {
+                t_cuadro += t2 - t1;
+                t_campos += ahora_ms() - t0;
+                n_campos++;
+            }
         }
         ventana_descartar(&ventana, campo.consumido);
     }
@@ -100,10 +130,11 @@ static void informar_grabacion(int forzar)
 
 int main(int argc, char **argv)
 {
-    Ajustes a = { .mhz = 5658, .lna = 32, .vga = 22, .norma = NORMA_AUTO, .color = 1 };
+    Ajustes a = { .mhz = 5658, .lna = 32, .vga = 22, .norma = NORMA_AUTO, .color = 1,
+                  .subportadora = 6.5 };
     const char *archivo = NULL, *grabar = NULL;
     int rapido = 0, invertir = 0, op;
-    while ((op = getopt(argc, argv, "f:l:g:a:G:riAS")) != -1) {
+    while ((op = getopt(argc, argv, "f:l:g:a:G:riASd:n:eU:T")) != -1) {
         switch (op) {
         case 'f': a.mhz = atof(optarg); break;
         case 'l': a.lna = atoi(optarg); break;
@@ -114,14 +145,21 @@ int main(int argc, char **argv)
         case 'i': invertir = 1; break;
         case 'A': afc.activo = 1; break;
         case 'S': a.espectro = 1; break;
+        case 'd': a.deint = atoi(optarg); break;
+        case 'n': a.ruido = atoi(optarg); break;
+        case 'e': a.deenfasis = 1; break;
+        case 'U': a.audio = 1; a.subportadora = atof(optarg); break;
+        case 'T': medir_tiempos = 1; break;
         default:
-            fprintf(stderr, "uso: %s [-f MHz] [-l LNA] [-g VGA] [-a archivo [-r]] [-G salida.sigmf-data] [-i] [-A] [-S]\n", argv[0]);
+            fprintf(stderr, "uso: %s [-f MHz] [-l LNA] [-g VGA] [-a archivo [-r]] [-G salida.sigmf-data] [-i] [-A] [-S] [-d 0|1|2] [-n 0|1|2] [-e] [-U MHz] [-T]\n", argv[0]);
             return 2;
         }
     }
     signal(SIGPIPE, SIG_IGN);
     demod_iniciar(&demod, invertir);
     color_iniciar();
+    audio = audio_crear();
+    audio_configurar(audio, a.audio, a.subportadora);
     if (!radio_abrir(archivo, rapido && archivo, a.mhz, a.lna, a.vga)) {
         protocolo_error(radio_error());
         return 1;
@@ -149,6 +187,8 @@ int main(int argc, char **argv)
                 }
                 informar_grabacion(1);
             }
+            if (cambios & CAMBIO_AUDIO)
+                audio_configurar(audio, a.audio, a.subportadora);
             if (cambios & CAMBIO_GANANCIA)
                 radio_ganancia(a.lna, a.vga);
             if (cambios & CAMBIO_CANALES)
@@ -192,7 +232,22 @@ int main(int argc, char **argv)
             informar_nivel(bloque, pos);
             if (a.espectro)
                 informar_espectro(bloque, a.mhz);
+            double t0 = medir_tiempos ? ahora_ms() : 0;
+            demod.deenfasis = a.deenfasis;
             demod_procesar(&demod, (const int8_t *)bloque, BLOQUE_MAX, &ventana);
+            double t1 = medir_tiempos ? ahora_ms() : 0;
+            if (audio_activo(audio)) {
+                static int16_t pcm[AUDIO_MAX];
+                int portadora, np = audio_procesar(audio, ventana.v + ventana.nv - BLOQUE_MAX,
+                                                   BLOQUE_MAX, pcm, &portadora);
+                if (np > 0)
+                    protocolo_audio(portadora, pcm, np);
+            }
+            if (medir_tiempos) {
+                t_demod += t1 - t0;
+                t_audio += ahora_ms() - t1;
+                n_bloques++;
+            }
             dibujar_campos(&a, pos);
             Calidad q;
             if (calidad_resultado(&q)) {
@@ -211,5 +266,9 @@ int main(int argc, char **argv)
     grabador_detener();
     informar_grabacion(0);
     radio_cerrar();
+    if (medir_tiempos && n_campos && n_bloques)
+        fprintf(stderr, "campos %ld: color+cuadro %.3f ms/campo (cuadro %.3f); %ld bloques: demod %.4f ms, audio %.4f ms/bloque\n",
+                n_campos, t_campos / n_campos, t_cuadro / n_campos, n_bloques,
+                t_demod / n_bloques, t_audio / n_bloques);
     return 0;
 }

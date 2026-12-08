@@ -22,6 +22,22 @@ def mensajes(iq, *extra):
     return list(motor.leer_mensajes(io.BytesIO(salida)))
 
 
+def cuadros(iq, *extra):
+    """Imagenes 'V' que saca el motor: [arreglo (alto, ancho, 3)]."""
+    return [np.frombuffer(d[5:], np.uint8).reshape(motor.video(d)[2], motor.video(d)[1], 3)
+            for t, d in mensajes(iq, *extra) if t == b"V"]
+
+
+def audio_pcm(iq, *extra):
+    """Audio 'U' del motor: (PCM int16 concatenado, [portadora detectada en cada trozo])."""
+    pcm, senal = [], []
+    for t, d in mensajes(iq, *extra):
+        if t == b"U":
+            senal.append(d[0])
+            pcm.append(np.frombuffer(d[1:], "<i2"))
+    return (np.concatenate(pcm) if pcm else np.zeros(0, np.int16)), senal
+
+
 def informes_calidad(iq):
     return [motor.calidad(d) for t, d in mensajes(iq) if t == b"Q"]
 

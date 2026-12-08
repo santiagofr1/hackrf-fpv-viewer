@@ -87,6 +87,9 @@ class Motor:
         self.error = ""
         self.cuadros = 0
         self.al_cuadro = []     # funciones que reciben cada cuadro (desde el hilo lector)
+        self.al_audio = []      # funciones que reciben (hay subportadora, PCM int16 mono 48 kHz)
+        self.audio_senal = False    # el motor detecta la subportadora (squelch abierto)
+        self.audios = 0         # mensajes de audio recibidos
         self.proc = subprocess.Popen([str(BINARIO), *argumentos],
                                      stdin=subprocess.PIPE, stdout=subprocess.PIPE)
         self._hilo = threading.Thread(target=self._leer, daemon=True)
@@ -111,6 +114,11 @@ class Motor:
                 self.afc = afc(datos)
             elif tipo == b"R":
                 self.grabacion = grabacion(datos)
+            elif tipo == b"U":
+                self.audio_senal = bool(datos[0])
+                self.audios += 1
+                for f in self.al_audio:
+                    f(self.audio_senal, datos[1:])
             elif tipo == b"X":
                 self.error = datos.decode(errors="replace")
         self.error = self.error or "el motor se cerro"

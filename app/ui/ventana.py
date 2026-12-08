@@ -1,5 +1,4 @@
 """Ventana principal: video grande a la izquierda, panel de control a la derecha."""
-import shutil
 import time
 import tkinter as tk
 from pathlib import Path
@@ -12,14 +11,15 @@ from . import tema as T
 from ..nucleo.canales import BANDAS, banda_de
 from .escaneo import SIN_VIDEO_AUTO, Escaneo
 from .espectro import PanelEspectro
+from .grabar import Grabar
+from .imagen import Imagen
 from .video import BarraEstado, VistaVideo
 from .widgets import Ajuste, Boton, BotonGrabar, FilaCanal, Frecuencia, Interruptor, Segmentado
 
 CAPTURAS = Path(__file__).resolve().parent.parent.parent / "capturas"
 SIN_VIDEO = "Sin video"
-ESPACIO_MINIMO_IQ = 2_000_000_000   # bytes libres para empezar a grabar IQ (32 MB/s)
 
-class Ventana(Escaneo):
+class Ventana(Escaneo, Imagen, Grabar):
     def __init__(self, motor, cfg, con_archivo=False, guardar=True):
         """cfg: ajustes (ver ajustes.py). Con un archivo de IQ no se recuerda la frecuencia."""
         self.motor = motor
@@ -43,6 +43,7 @@ class Ventana(Escaneo):
         self._niveles_vistos = {}
         self._hay_video = None
         self.afc = cfg["afc"]
+        self._iniciar_imagen()
         self.panel_visible = cfg["espectro"]
         self.escaneando = False
         self._esc_desde = 0.0
@@ -67,6 +68,7 @@ class Ventana(Escaneo):
             self.motor.orden("color", 0)
         self.motor.orden("afc", int(self.afc))
         self.motor.orden("espectro", int(self.panel_visible))
+        self._pedir_imagen()
         self.tk.bind("<Key>", self._tecla)
 
     # --- armado ---------------------------------------------------------
@@ -75,7 +77,7 @@ class Ventana(Escaneo):
         ancho = min(1360, self.tk.winfo_screenwidth() - 80)
         alto = min(900, self.tk.winfo_screenheight() - 100)
         self.tk.geometry(f"{ancho}x{alto}+40+30")
-        self.tk.minsize(960, 800)
+        self.tk.minsize(960, 820)
 
     def _armar(self):
         panel = tk.Frame(self.tk, bg=T.PANEL, width=T.ANCHO_PANEL)
@@ -100,48 +102,53 @@ class Ventana(Escaneo):
         self.cabecera = Frecuencia(interior)
         self.cabecera.pack(anchor="w")
 
-        self._etiqueta(interior, "Banda", 16)
-        self.selector_banda = Segmentado(interior, list(BANDAS), self.banda, self._cambiar_banda)
-        self.selector_banda.pack(anchor="w")
+        self.selector_banda = Segmentado(interior, list(BANDAS), self.banda, self._cambiar_banda,
+                                         alto=34, etiqueta="Banda", ancho_etiqueta=56)
+        self.selector_banda.pack(anchor="w", pady=(14, 0))
 
-        self._etiqueta(interior, "Canales", 16)
+        self._etiqueta(interior, "Canales", 12)
         self.filas = []
         for i in range(8):
-            fila = FilaCanal(interior, i, self._canal)
+            fila = FilaCanal(interior, i, self._canal, alto=25)
             fila.pack(anchor="w", pady=1)
             self.filas.append(fila)
 
-        self._etiqueta(interior, "Formato de video", 16)
         self.selector_norma = Segmentado(
-            interior, list(cfg_ajustes.NORMAS), self.cfg["norma"], self._cambiar_norma)
-        self.selector_norma.pack(anchor="w")
+            interior, list(cfg_ajustes.NORMAS), self.cfg["norma"], self._cambiar_norma,
+            alto=34, etiqueta="Formato", ancho_etiqueta=70)
+        self.selector_norma.pack(anchor="w", pady=(10, 0))
 
-        self.ajuste_frec = Ajuste(interior, "Sintonía fina", "1 MHz", self._fina)
-        self.ajuste_frec.pack(anchor="w", pady=(16, 0))
-        self.ajuste_gan = Ajuste(interior, "Ganancia VGA", f"{self.vga} dB", self._ganancia)
+        self.ajuste_frec = Ajuste(interior, "Sintonía fina", "1 MHz", self._fina, alto=34)
+        self.ajuste_frec.pack(anchor="w", pady=(6, 0))
+        self.ajuste_gan = Ajuste(interior, "Ganancia VGA", f"{self.vga} dB", self._ganancia, alto=34)
         self.ajuste_gan.pack(anchor="w", pady=(6, 0))
 
-        fila = tk.Frame(interior, bg=T.PANEL)
-        fila.pack(anchor="w", pady=(6, 0))
         medio = (T.ANCHO_UTIL - 6) // 2
-        self.interruptor_color = Interruptor(fila, "Color", self.color, self._alternar_color, medio, 40)
-        self.interruptor_color.pack(side="left")
-        Boton(fila, "Captura", self._capturar, medio, 40, atajo="S").pack(side="left", padx=(6, 0))
+        self._armar_imagen(interior, medio)
 
-        fila = tk.Frame(interior, bg=T.PANEL)
-        fila.pack(anchor="w", pady=(6, 0))
-        self.boton_video = BotonGrabar(fila, "Grabar video", self._alternar_video, medio, 40, "R")
+        fila = self._fila(interior)
+        self.interruptor_color = Interruptor(fila, "Color", self.color, self._alternar_color, medio, 34)
+        self.interruptor_color.pack(side="left")
+        Boton(fila, "Captura", self._capturar, medio, 34, atajo="S").pack(side="left", padx=(6, 0))
+
+        fila = self._fila(interior)
+        self.boton_video = BotonGrabar(fila, "Grabar video", self._alternar_video, medio, 34, "R")
         self.boton_video.pack(side="left")
-        self.boton_iq = BotonGrabar(fila, "Grabar IQ", self._alternar_iq, medio, 40, "I")
+        self.boton_iq = BotonGrabar(fila, "Grabar IQ", self._alternar_iq, medio, 34, "I")
         self.boton_iq.pack(side="left", padx=(6, 0))
 
-        fila = tk.Frame(interior, bg=T.PANEL)
-        fila.pack(anchor="w", pady=(6, 0))
-        self.interruptor_afc = Interruptor(fila, "AFC", self.afc, self._alternar_afc, medio, 40)
+        fila = self._fila(interior)
+        self.interruptor_afc = Interruptor(fila, "AFC", self.afc, self._alternar_afc, medio, 34)
         self.interruptor_afc.pack(side="left")
         self.interruptor_espectro = Interruptor(fila, "Espectro", self.panel_visible,
-                                                self._alternar_panel, medio, 40)
+                                                self._alternar_panel, medio, 34)
         self.interruptor_espectro.pack(side="left", padx=(6, 0))
+
+    @staticmethod
+    def _fila(padre):
+        fila = tk.Frame(padre, bg=T.PANEL)
+        fila.pack(anchor="w", pady=(6, 0))
+        return fila
 
     def _etiqueta(self, padre, texto, arriba):
         tk.Label(padre, text=texto, bg=T.PANEL, fg=T.APAGADO, font=T.F["etiqueta"],
@@ -154,7 +161,8 @@ class Ventana(Escaneo):
             return
         self.cfg.update(freq=self.mhz, banda=self.banda, lna=self.lna, vga=self.vga,
                         color=self.color, norma=self.selector_norma.valor, afc=self.afc,
-                        espectro=self.panel_visible)
+                        espectro=self.panel_visible, deint=self.deint, ruido=self.ruido,
+                        deenfasis=self.deenfasis, audio=self.audio, subportadora=self.subport)
         cfg_ajustes.guardar(self.cfg, conservar=("freq", "banda") if self.con_archivo else ())
 
     def _cambiar_norma(self, valor):
@@ -212,32 +220,6 @@ class Ventana(Escaneo):
         print("guardada", destino)
         self._avisar(f"Captura guardada: {destino.name}")
 
-    def _alternar_video(self):
-        g = self.video_grab
-        if g.activo:
-            g.detener()
-            return
-        if not G.hay_ffmpeg():
-            self._avisar(G.FALTA_FFMPEG, 8)
-        elif not self.norma_actual or time.time() - self.ultimo_cuadro > 1:
-            self._avisar("No hay video para grabar")
-        else:
-            try:
-                self._grab_video_ruta = g.iniciar(self.norma_actual)
-            except OSError as e:
-                self._avisar(str(e), 8)
-
-    def _alternar_iq(self):
-        if self.motor.grabacion[0] == 1:
-            self.motor.grabar_iq()
-            return
-        self.carpeta.mkdir(parents=True, exist_ok=True)
-        if shutil.disk_usage(self.carpeta).free < ESPACIO_MINIMO_IQ:
-            self._avisar("Poco espacio en disco para grabar IQ (32 MB/s)", 8)
-            return
-        self._iq_ruta = G.nombre(self.carpeta, ".sigmf-data")
-        self.motor.grabar_iq(str(self._iq_ruta))
-
     def _avisar(self, texto, segundos=3):
         self.aviso, self.aviso_hasta = texto, time.time() + segundos
 
@@ -259,6 +241,12 @@ class Ventana(Escaneo):
             self._alternar_afc()
         elif k == "p":
             self._alternar_panel()
+        elif k == "d":
+            self._siguiente_deint()
+        elif k == "n":
+            self._siguiente_ruido()
+        elif k == "m":
+            self._alternar_audio()
         elif len(k) == 1 and k in "12345678":
             self._canal(int(k) - 1)
         elif k in ("Left", "Right"):
@@ -287,37 +275,6 @@ class Ventana(Escaneo):
         for i, fila in enumerate(self.filas):
             mhz = BANDAS[self.banda][i]
             fila.poner(f"{self.banda}{i + 1}", mhz, self.motor.niveles.get(mhz), mhz == self.mhz)
-
-    def _grabaciones(self):
-        """Textos de las grabaciones en curso y actualiza los botones."""
-        textos = []
-        g = self.video_grab
-        tiempo = G.tiempo_texto(g.segundos) if g.activo else ""
-        self.boton_video.poner(tiempo)
-        if tiempo:
-            textos.append(f"Video {tiempo}")
-        estado, bytes_, descartados, _ = self.motor.grabacion
-        tiempo = G.tiempo_texto(bytes_ / 32e6) if estado == 1 else ""
-        self.boton_iq.poner(tiempo)
-        if tiempo:
-            extra = f"  ({descartados} cortes)" if descartados else ""
-            textos.append(f"IQ {tiempo}  {G.tamano_texto(bytes_)}{extra}")
-        return tuple(textos)
-
-    def _novedades_grabacion(self):
-        """Avisos al terminar o fallar una grabacion."""
-        g = self.video_grab
-        if self._grab_video_ruta and g.terminado:
-            self._avisar(f"Error al grabar: {g.error}" if g.error
-                         else f"Video guardado: {self._grab_video_ruta.name}", 5)
-            self._grab_video_ruta = None
-        grab = self.motor.grabacion
-        if grab is not self._iq_visto:      # llego un informe nuevo del motor
-            if grab[0] == 2:
-                self._avisar(grab[3] or "Error al grabar IQ", 8)
-            elif grab[0] == 0 and self._iq_visto[0] == 1 and self._iq_ruta:
-                self._avisar(f"IQ guardado: {self._iq_ruta.name}", 5)
-            self._iq_visto = grab
 
     def _datos_estado(self, hay_video):
         nivel = self.motor.nivel
@@ -350,6 +307,7 @@ class Ventana(Escaneo):
             if self.panel_visible and self.motor.espectro:
                 self.panel_espectro.mostrar_vivo(*self.motor.espectro)
         self._novedades_escaneo(ahora)
+        self._novedades_audio(ahora)
         if self.motor.niveles != self._niveles_vistos:
             self._niveles_vistos = dict(self.motor.niveles)
             self._dibujar_canales()
@@ -364,6 +322,7 @@ class Ventana(Escaneo):
     def correr(self):
         self.tk.after(10, self._tick)
         self.tk.mainloop()
+        self.reproductor.detener()
         self.video_grab.detener()
         self.motor.grabar_iq()
         self.video_grab.esperar(15)

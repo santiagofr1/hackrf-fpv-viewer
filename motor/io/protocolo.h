@@ -23,8 +23,17 @@
  *                unas 17 veces por segundo, si se pidio con `espectro 1`. El modo 2 no trae bins
  *                (n = 0); indice < total significa que el escaneo se corto.
  *   'A' AFC:     activo u8, corrimiento float32 (Hz que se esta corrigiendo), cada 0.5 s
+ *   'U' audio:   portadora u8 (1 si se detecta la subportadora; si no el PCM es silencio),
+ *                PCM int16 little endian, mono, 48 kHz, unas 96 muestras por mensaje (2 ms de
+ *                senal). Solo se envia con `audio 1`, sin interrupciones mientras haya senal.
  *   'X' error:   texto
  * Entrada, ademas: espectro 0|1 | afc 0|1 | escanear [auto] [INI FIN PASO]
+ *   deint 0|1|2      cuadro: 0 campo (menor latencia), 1 bob, 2 tejido con movimiento. En 1 y 2 el
+ *                    mensaje 'V' trae el doble de lineas (576 en PAL, 480 en NTSC); la norma
+ *                    sigue siendo la del campo.
+ *   ruido 0|1|2      reduccion de ruido temporal: 0 no, 1 suave, 2 fuerte
+ *   deenfasis 0|1    estante de desenfasis (-6 dB arriba de 2 MHz) sobre el video demodulado
+ *   audio 0|1        audio FM de la subportadora; subportadora MHZ  elige 5.5, 6.0 o 6.5
  *   escanear salta de a PASO MHz entre INI y FIN (default 5620 5960 12), manda un 'S' modo 1 por
  *   salto y uno modo 2 al final, y vuelve a la frecuencia sintonizada. Con `auto` no hace nada
  *   (solo manda el modo 2 vacio) si hubo video en el ultimo segundo; tampoco escanea mientras
@@ -45,6 +54,9 @@ typedef struct {
     int n_canales;
     int espectro;       /* mandar el espectro en vivo */
     int afc;
+    int deint, ruido, deenfasis;
+    int audio;
+    double subportadora;    /* MHz sobre la portadora de video */
     double esc_ini, esc_fin, esc_paso;
     int esc_auto;
     int grabar_iq;      /* 1 = empezar, 0 = parar */
@@ -58,6 +70,7 @@ typedef struct {
 #define CAMBIO_GRABAR 16
 #define CAMBIO_AFC 32
 #define CAMBIO_ESCANEAR 64
+#define CAMBIO_AUDIO 128
 
 /* Lee las ordenes pendientes sin bloquear y devuelve que cambio. */
 int protocolo_ordenes(Ajustes *a);
@@ -71,6 +84,7 @@ void protocolo_grabacion(int estado, uint64_t bytes, uint32_t descartados, const
 #define PROTO_ESP_FIN 2
 void protocolo_espectro(int modo, double centro, int indice, int total, const float *db, int n);
 void protocolo_afc(int activo, float offset_hz);
+void protocolo_audio(int portadora, const int16_t *pcm, int n);
 void protocolo_error(const char *texto);
 
 #endif

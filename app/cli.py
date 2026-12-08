@@ -131,6 +131,31 @@ def fotos(a, cfg, motor):
     return 0
 
 
+def audio(a, cfg, motor):
+    """Guarda -n segundos del audio de la subportadora en un WAV (mono, 16 bits, 48 kHz)."""
+    import wave
+    trozos, senal = [], []
+    motor.al_audio.append(lambda s, pcm: (trozos.append(pcm), senal.append(s)))
+    if not _esperar(lambda: len(trozos) > 0, ESPERA_VIDEO, motor):
+        _avisar(motor.error or "Sin audio: el motor no mandó nada")
+        return 1
+    n0 = len(trozos)
+    _esperar(lambda: False, a.cantidad, motor)
+    datos = b"".join(trozos[n0 - 1:])
+    destino = Path(a.salida) if a.salida and a.salida.endswith(".wav") else \
+        G.nombre(a.salida or cfg["carpeta_grabaciones"] or G.carpeta_por_defecto(), ".wav")
+    destino.parent.mkdir(parents=True, exist_ok=True)
+    with wave.open(str(destino), "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(48000)
+        w.writeframes(datos)
+    con = 100 * sum(senal[n0 - 1:]) / max(len(senal[n0 - 1:]), 1)
+    print(f"{destino}  ({len(datos) / 96000:.1f} s, subportadora {cfg['subportadora']} MHz detectada "
+          f"el {con:.0f} % del tiempo)")
+    return 0
+
+
 def escanear(a, cfg, motor):
     """Escanea la banda una vez y lista las senales de video encontradas."""
     if not _esperar(lambda: motor.cuadros > 0 or motor.calidad is not None, ESPERA_VIDEO, motor):
@@ -153,7 +178,8 @@ def escanear(a, cfg, motor):
     return 0
 
 
-ACCIONES = {"medir": medir, "calidad": calidad, "video": video, "iq": iq, "fotos": fotos, "escanear": escanear}
+ACCIONES = {"medir": medir, "calidad": calidad, "video": video, "iq": iq, "fotos": fotos, "escanear": escanear,
+            "audio": audio}
 
 
 def correr(a, cfg, argumentos):

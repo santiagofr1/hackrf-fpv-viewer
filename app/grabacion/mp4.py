@@ -1,4 +1,6 @@
 """Grabacion de lo que se ve a mp4, mandando cuadros RGB crudos a ffmpeg por una tuberia.
+Los cuadros se graban como llegan del motor (campo, bob o cuadro) y se escalan a 640x480; con
+el audio prendido se guarda el PCM aparte y al cerrar se agrega como pista AAC.
 
 El hilo del motor solo encola referencias; un hilo propio reescala, ajusta el tiempo y
 escribe. Si ffmpeg no da abasto la cola se llena y se descartan cuadros, nunca se atrasa la UI.
@@ -44,6 +46,13 @@ class GrabadorVideo:
         self._hilo = None
         self._inicio = 0.0
         self._fin = None
+        self._pcm = None            # archivo temporal con el audio crudo
+        self._pcm_ruta = None
+        self._t_audio = None        # cuando llego el primer trozo de audio
+        self._t_video = None        # cuando llego el primer cuadro
+        self.audio_bytes = 0
+        self.audio_senal = False    # hubo subportadora en algun momento
+        self.audio_error = ""
 
     @property
     def activo(self):
@@ -57,14 +66,19 @@ class GrabadorVideo:
     def segundos(self):
         return (self._fin or time.monotonic()) - self._inicio if self._cola else 0.0
 
-    def iniciar(self, norma):
-        """Arranca ffmpeg. Devuelve la ruta; levanta OSError con el motivo si no puede."""
+    def iniciar(self, norma, con_audio=False):
+        """Arranca ffmpeg. Devuelve la ruta; levanta OSError con el motivo si no puede.
+        con_audio: guarda tambien el audio que llegue por agregar_audio."""
         if not hay_ffmpeg():
             raise OSError(FALTA_FFMPEG)
         fps = CUADROS_POR_S.get(norma, 50.0)
         self.ruta = nombre(self.carpeta, ".mp4")
         self.error = ""
         self.descartados = self.escritos = 0
+        self.audio_bytes, self.audio_senal, self.audio_error = 0, False, ""
+        self._t_audio = self._t_video = None
+        self._pcm_ruta = self.ruta.with_suffix(".pcm") if con_audio else None
+        self._pcm = open(self._pcm_ruta, "wb") if con_audio else None
         orden = ["ffmpeg", "-y", "-loglevel", "error",
                  "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{ANCHO}x{ALTO}",
                  "-framerate", f"{fps:.5f}", "-i", "-",
@@ -88,6 +102,19 @@ class GrabadorVideo:
         except queue.Full:
             self.descartados += 1
 
+    def agregar_audio(self, senal, pcm):
+        """PCM int16 mono 48 kHz tal como llega del motor. Nunca bloquea."""
+        if not self.activo or self._pcm is None:
+            return
+        if self._t_audio is None:
+            self._t_audio = time.monotonic()
+        try:
+            self._pcm.write(pcm)
+        except ValueError:          # el archivo se cerro justo ahora
+            return
+        self.audio_bytes += len(pcm)
+        self.audio_senal = self.audio_senal or senal
+
     def detener(self):
         """Pide cerrar el archivo. No espera: mirar `terminado`."""
         if self.activo:
@@ -105,6 +132,33 @@ class GrabadorVideo:
     def esperar(self, tiempo=30):
         if self._hilo:
             self._hilo.join(tiempo)
+
+    def _agregar_pista_de_audio(self):
+        """Mezcla el audio guardado (solo si hubo subportadora) con el video ya cerrado."""
+        pcm, ruta = self._pcm, self._pcm_ruta
+        if pcm is None:
+            return
+        pcm.close()
+        self._pcm = None
+        try:
+            if not (self.audio_senal and self.audio_bytes and self._t_video and not self.error):
+                return
+            desfase = (self._t_audio or self._t_video) - self._t_video   # el audio empezo despues
+            salida = self.ruta.with_suffix(".av.mp4")
+            orden = ["ffmpeg", "-y", "-loglevel", "error", "-i", str(self.ruta),
+                     "-itsoffset", f"{desfase:.3f}", "-f", "s16le", "-ar", "48000", "-ac", "1",
+                     "-i", str(ruta), "-map", "0:v", "-map", "1:a", "-c:v", "copy",
+                     "-c:a", "aac", "-b:a", "96k", "-shortest", str(salida)]
+            r = subprocess.run(orden, stdin=subprocess.DEVNULL, capture_output=True)
+            if r.returncode:
+                self.audio_error = "No se pudo agregar el audio"
+                salida.unlink(missing_ok=True)
+            else:
+                salida.replace(self.ruta)
+        except OSError as e:
+            self.audio_error = f"No se pudo agregar el audio: {e}"
+        finally:
+            ruta.unlink(missing_ok=True)
 
     # --- hilo escritor ---------------------------------------------------
 
@@ -132,7 +186,7 @@ class GrabadorVideo:
                     break
                 llegada, (norma, ancho, alto, rgb) = item
                 if t0 is None:
-                    t0 = llegada
+                    t0 = self._t_video = llegada
                 casillero = int((llegada - t0) * fps + 0.5)
                 if casillero < siguiente:           # llegan mas cuadros que casilleros: sobra
                     self.descartados += 1
@@ -155,6 +209,7 @@ class GrabadorVideo:
             if proc.wait() and not self.error:
                 self.error = salida.splitlines()[-1] if salida else "ffmpeg terminó con error"
             self._fin = self._fin or time.monotonic()
+            self._agregar_pista_de_audio()
             # si ffmpeg murio antes de que pidieran parar, vaciar la cola para no trabar a nadie
             try:
                 while True:

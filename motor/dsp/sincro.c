@@ -145,7 +145,12 @@ ResultadoSincro sincro_buscar(const Ventana *w, TipoNorma forzada, Campo *c)
         sy += sin(a);
     }
     double fase = atan2(sy, sx) / (2 * M_PI) * linea;
-    double primera = ceil((vsync - fase) / linea - 0.25) + nm->salto;
+    /* Paridad: los pulsos largos del campo de arriba arrancan a media linea de la grilla
+     * (en PAL y NTSC); la primera linea visible es floor(d + 0.25) + salto en los dos campos,
+     * asi la linea k de cada campo cae en el mismo lugar de la imagen (a media linea). */
+    double d = (vsync - fase) / linea, frac = d - floor(d);
+    c->superior = frac >= 0.25 && frac < 0.75;
+    double primera = floor(d + 0.25) + nm->salto;
 
     /* Correccion fina: error de cada linea respecto de la grilla, suavizado */
     float error[ALTO_MAX], suave[ALTO_MAX];
@@ -156,7 +161,8 @@ ResultadoSincro sincro_buscar(const Ventana *w, TipoNorma forzada, Campo *c)
         while (j + 1 < nh && fabs(horiz[j + 1] - g) <= fabs(horiz[j] - g))
             j++;
         error[i] = (float)(horiz[j] - g);
-        if (fabsf(error[i]) < US(3))
+        c->linea_ok[i] = fabsf(error[i]) < US(3);
+        if (c->linea_ok[i])
             bien[nb++] = i;
     }
     if (nb < 60)

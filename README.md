@@ -19,11 +19,19 @@ Receive only, nothing is ever transmitted.
   channels) and lists them with their strength; click one to tune it.
 - AFC: follows the carrier when a cheap VTX drifts (up to ±2 MHz) by correcting the signal
   digitally, without retuning.
+- Full frames: the picture can be shown as one field at a time (default, lowest latency), as
+  *Bob* (each field at full height, interpolated) or as *Cuadro* (the current field woven with
+  the previous one, with motion detection so moving edges do not comb). None of them adds delay.
+- Noise reduction for weak signals (off by default): temporal averaging steered by a motion
+  detector, plus filling of lines whose sync was lost; optional video de-emphasis.
+- FM audio from the sound subcarrier (6.5, 6.0 or 5.5 MHz), played through `pw-play` or `aplay`
+  with small buffers; muted by default and silent when there is no subcarrier.
 - Signal quality readout: sync lock, SNR and lost fields, measured by the engine.
   On pure noise it reads 0 lock and no SNR.
 - Records what is on screen to mp4 (needs `ffmpeg`) and the raw radio signal as
   IQ with SigMF metadata.
-- Remembers frequency, band, video format, gain and color between sessions.
+- Remembers frequency, band, video format, gain, color, picture mode, noise reduction and audio
+  settings between sessions.
 - Headless mode (no window) for scripts, tests and remote use.
 - Playback of recorded IQ files (raw `.bin` or SigMF), so it can be tried without a radio.
 
@@ -33,7 +41,8 @@ Receive only, nothing is ever transmitted.
 - Linux with `gcc`, `make` and `libhackrf-dev`
 - Python 3 with `tkinter` and `Pillow` (`numpy` only for the tests; `tkinter` is not
   needed in headless mode)
-- Optional: `ffmpeg`, only for recording video (`sudo apt install ffmpeg`)
+- Optional: `ffmpeg`, only for recording video (`sudo apt install ffmpeg`); `pw-play` (PipeWire)
+  or `aplay` (ALSA), only for listening to the audio
 
 On Debian or Ubuntu:
 
@@ -48,6 +57,9 @@ python3 visor.py                     # live, on the last channel used (first run
 python3 visor.py -f 5732             # start on another frequency (MHz)
 python3 visor.py --norma pal         # force PAL (auto, pal, ntsc)
 python3 visor.py --sin-afc           # AFC off
+python3 visor.py --deint cuadro --ruido suave   # full frames and noise reduction (campo, bob, cuadro / nada, suave, fuerte)
+python3 visor.py --audio --subportadora 6.0     # listen to the 6.0 MHz sound subcarrier (6.5, 6.0, 5.5)
+python3 visor.py --deenfasis         # video de-emphasis, for VTXs that pre-emphasise
 python3 visor.py --archivo take.bin  # play an IQ recording (int8, 16 MS/s)
 python3 visor.py --archivo take.sigmf-meta   # or a SigMF recording (ci8, 16 MS/s)
 ```
@@ -64,12 +76,84 @@ Close other programs that use the HackRF (SDR++, GQRX) first.
 | `e` | scan the whole band (cuts the video for about a second) |
 | `a` | AFC on/off |
 | `p` | show or hide the spectrum panel |
+| `d` | picture mode: Campo, Bob, Cuadro (cycles) |
+| `n` | noise reduction: Nada, Suave, Fuerte (cycles) |
+| `m` | audio on or off (mute) |
 | `s` | save a snapshot to `capturas/` |
 | `r` | record video to `grabaciones/` (mp4) |
 | `i` | record raw IQ to `grabaciones/` (SigMF) |
 | `q` | quit |
 
 The interface text is in Spanish.
+
+### Picture: fields, frames and noise
+
+Analog video is interlaced: every 1/50 s (or 1/59.94 s) the receiver gets half of the lines.
+The engine knows which half it is from the sync: the long vertical sync pulses start at half a
+line from the line grid in the top field and on the grid in the bottom one. The **Imagen**
+control (`d`) picks what is sent to the window:
+
+- **Campo**: the field as decoded, 288 (PAL) or 240 (NTSC) lines. This is the default and the
+  fastest; nothing extra is computed.
+- **Bob**: every field at full height (576 or 480 lines). Its lines go to their own rows and the
+  rows in between are the average of their neighbours, so a still picture does not bounce.
+- **Cuadro**: the current field plus the previous one woven into a full 576/480-line frame.
+  Where something moved between fields (measured as the brightness difference with the field
+  before, the one with the same parity, widened by a few pixels) the missing rows are
+  interpolated from the current field instead, so there is no combing. The motion thresholds
+  follow the noise level measured on the picture. Without a previous field (first field, a
+  lost field) it falls back to Bob.
+
+All three show one picture per field, as fast as the field arrives. Weaving uses only past
+fields, so it adds **no delay** (a deinterlacer that looked at the next field would add one
+field, 20 ms; this one never does). What it does cost is CPU: about +0.2 ms per field for Bob and
++0.9 ms for Cuadro in the engine, and 0.5 to 2 ms more in the window to scale the taller image.
+
+**Ruido** (`n`) averages every pixel with the same pixel of the previous field of the same
+parity, `out = cur + k (prev - cur)`, with `k` going from 0.5 (Suave) or 0.8 (Fuerte) in still areas
+down to 0 where the difference is large (motion). Moving objects therefore stay sharp and leave
+no trail. On static bars with synthetic noise (std of the flat colour areas, and PSNR against the
+ideal bars): at noise 0.25 the std goes 25.7 -> 14.9 (Suave) -> 9.3 (Fuerte) and the PSNR 18.6 ->
+22.2 -> 24.4 dB; at 0.30, 30.8 -> 18.0 -> 11.5 and 17.0 -> 20.5 -> 22.6 dB. Lines whose horizontal
+sync was not found (and, in Fuerte, lines much rougher than the rest, as FM click noise makes
+them) are replaced with the same line of the previous field. It costs about 0.5 ms per field and
+no delay. A new scene takes about 5 fields to settle in Fuerte. Below a noise of about 0.33 the
+engine loses sync most of the time, and no averaging can help with that.
+
+**Desénfasis de video** puts a gentle shelf on the demodulated signal (-6 dB above 2 MHz, flat
+below 1 MHz). Some VTXs pre-emphasise the video so the noise hurts less, and then this is the
+right thing to do; with one that does not, it only softens the picture a little. On a
+pre-emphasised synthetic signal it lowers the error against the ideal bars (6.4 -> 5.5 rms clean,
+17.6 -> 15.2 with noise 0.2) and sync and colour are intact. It is off by default; try it on your
+VTX. Cost: about +0.5 ms per field.
+
+### Audio
+
+Many analog VTXs put FM sound on a subcarrier 6.5 MHz (sometimes 6.0 or 5.5) above the video
+carrier, so it is in the demodulated composite signal next to the picture. The **Audio** switch
+(`m`) turns it on, the 6.5 / 6.0 / 5.5 selector picks the subcarrier. The engine, per 2 ms block:
+mixes the composite down by the subcarrier frequency and sums 16 samples (1 MS/s), filters
+the channel to ±100 kHz and decimates to 200 kS/s, takes the FM discriminator, applies the
+de-emphasis (50 µs for PAL, 75 µs for NTSC), filters at 15 kHz and resamples to 48 kHz with
+cubic interpolation. Full scale is a deviation of ±75 kHz. The result is 16-bit mono PCM, sent
+to the window as `U` messages and played with `pw-play` (or `aplay`) with a 30 ms buffer; the
+pipe to the player is also made small and old chunks are dropped if the player falls behind, so
+the delay stays at about 50 ms at most. It runs only when switched on: off costs nothing,
+on costs about 0.25 ms per field. The video is unaffected.
+
+**Does the subcarrier survive the filters?** Yes, no change was needed. The IQ low-pass in the
+demodulator (31 taps, 7 MHz) attenuates 5.5 and 6.0 MHz by less than 0.05 dB and 6.5 MHz by
+0.9 dB; the HackRF baseband filter is set to 15 MHz. The AFC centres the carrier before that
+filter, so the sidebands are not pushed into its slope. What limits the audio is FM noise,
+which grows with frequency, so a weak signal loses its sound before its picture.
+
+**Squelch**: without a subcarrier the output is digital silence, not hiss. The engine opens
+the gate when the power in the ±100 kHz channel is at least 3.5 times the noise measured around
+it and the envelope is steady (a carrier, not noise), and closes it below 2.2 times. The
+indicator next to the switch is green with a subcarrier and amber without. The squelch needs a decent
+subcarrier: with noise 0.1 on the IQ, one of 8 IRE (±320 kHz of carrier deviation) stays muted and
+15 IRE plays; at noise 0.2, 15 IRE opens only about half of the time. Listening to the wrong
+subcarrier is silent too.
 
 ### Spectrum panel
 
@@ -135,8 +219,12 @@ The status bar shows, refreshed twice a second:
 
 ### Recording
 
-- **Video** (`r` or the *Grabar video* button): what is on screen, at 640x480 (4:3),
-  encoded to H.264 mp4 by `ffmpeg` at the field rate (50 or 59.94 per second). The
+- **Video** (`r` or the *Grabar video* button): what is on screen (Campo, Bob or Cuadro, scaled
+  to 640x480, 4:3), encoded to H.264 mp4 by `ffmpeg` at the field rate (50 or 59.94 per second).
+  If the audio is on, it is saved apart and added as an AAC track when the recording ends (only
+  if a subcarrier was detected at some point); the start of the audio is aligned to the first
+  frame to within a few tens of ms, and a recording where audio and video drift apart is
+  possible on a slow disk. If adding it fails the video is kept without sound and the window says so. The
   frame rate is kept constant: if the signal drops out the last frame is repeated, if
   frames arrive too fast the extra ones are dropped. Encoding runs in its own thread
   with a small queue; if `ffmpeg` cannot keep up, frames are dropped instead of making
@@ -153,10 +241,12 @@ Files are named `fpv_YYYYmmdd_HHMMSS.*` and go to `grabaciones/` (ignored by git
 
 ### Settings
 
-The last frequency, band, video format, LNA/VGA gain and color setting are saved to
+The last frequency, band, video format, LNA/VGA gain, color, picture mode, noise reduction,
+de-emphasis, audio on/off and subcarrier setting are saved to
 `~/.config/hackrf-fpv-viewer/ajustes.json` (`$XDG_CONFIG_HOME` is respected). A missing
 or damaged file, or a bad value in it, falls back to the defaults. Command-line options
-(`-f`, `-l`, `-g`, `--norma`, `--sin-color`) win over what is saved, and
+(`-f`, `-l`, `-g`, `--norma`, `--sin-color`, `--deint`, `--ruido`, `--deenfasis`, `--audio`,
+`--subportadora`) win over what is saved, and
 `--sin-ajustes` ignores and does not write the file. While playing a file the frequency
 and band are not saved. Two options can only be set by editing the file:
 `carpeta_grabaciones` (where recordings go) and `crf` (mp4 quality, 0-51, lower is
@@ -172,7 +262,8 @@ python3 visor.py --sin-ventana medir --banda R      # table of channel levels (R
 python3 visor.py --sin-ventana calidad -n 10        # lock / SNR / lost fields, twice a second, for 10 s
 python3 visor.py --sin-ventana video -n 30          # 30 s to mp4 (needs ffmpeg)
 python3 visor.py --sin-ventana iq -n 30 --salida /data    # 30 s of IQ with SigMF metadata
-python3 visor.py --sin-ventana fotos -n 5           # 5 consecutive frames as PNG
+python3 visor.py --sin-ventana fotos -n 5           # 5 consecutive frames as PNG (--deint, --ruido apply)
+python3 visor.py --sin-ventana audio -n 5 --salida x.wav   # 5 s of the sound subcarrier as WAV (48 kHz mono)
 python3 visor.py --sin-ventana escanear             # scan the band and list the signals found
 ```
 
@@ -183,9 +274,9 @@ is 0 on success, 1 if no video or the engine failed, 2 for a bad option and 3 if
 ## How it works
 
 ```
-HackRF ─► radio ─► demod ─► sincro ─► color ─► protocolo ─► Python window
-            │        ▲  │                              ▲
-            │        └── afc (mixes the IQ)            │
+HackRF ─► radio ─► demod ─► sincro ─► color ─► cuadro ─► protocolo ─► Python window
+            │        ▲  │ └─► audio ─────────────────────────▲              ▲
+            │        └── afc (mixes the IQ)       ruido ─┘ (inside cuadro)   │
             ├─► espectro (live FFT) ───────────────────┤
             └─► medidor (channel levels) / escaner ────┘
                           └── both hop through salto
@@ -197,6 +288,9 @@ HackRF ─► radio ─► demod ─► sincro ─► color ─► protocolo ─
 | `motor/dsp/demod.c` | FM demodulation into composite video |
 | `motor/dsp/sincro.c` | finds fields and lines, detects PAL/NTSC |
 | `motor/dsp/color.c` | turns lines into RGB pixels (PAL/NTSC color decoding) |
+| `motor/dsp/cuadro.c` | field parity, Bob and motion-adaptive weave into 576/480-line frames |
+| `motor/dsp/ruido.c` | temporal noise reduction, motion measure, filling of lost lines |
+| `motor/dsp/audio.c` | FM sound subcarrier: mixer, discriminator, de-emphasis, 48 kHz PCM, squelch |
 | `motor/dsp/calidad.c` | sync lock, SNR and lost fields |
 | `motor/dsp/espectro.c` | 1024-point radix-2 FFT and averaged power spectrum |
 | `motor/dsp/afc.c` | carrier offset estimate from the back porch level, correction loop |
@@ -211,17 +305,21 @@ HackRF ─► radio ─► demod ─► sincro ─► color ─► protocolo ─
 | `app/nucleo/ajustes.py` | saved settings |
 | `app/nucleo/canales.py` | channel table, nearest channel name |
 | `app/nucleo/escaner.py` | band profile from the hop spectra and detection of video carriers |
-| `app/grabacion/mp4.py` | video recording through `ffmpeg` |
+| `app/nucleo/audio.py` | plays the engine's PCM with `pw-play` or `aplay` (small buffers) |
+| `app/grabacion/mp4.py` | video recording through `ffmpeg`, with the audio track |
 | `app/grabacion/sigmf.py` | opening SigMF recordings |
 | `app/ui/ventana.py` | main window, wires the interface together |
 | `app/ui/espectro.py`, `app/ui/cascada.py` | spectrum panel (line, waterfall, band profile, signal list) |
 | `app/ui/escaneo.py` | window part that handles scanning, the AFC and panel switches |
+| `app/ui/imagen.py` | window part for picture mode, noise reduction, de-emphasis and audio |
+| `app/ui/grabar.py` | window part for video and IQ recording |
 | `app/ui/video.py`, `app/ui/widgets.py`, `app/ui/tema.py` | video view and status bar, controls, colors and fonts |
 | `app/cli.py` | headless mode |
 
 The engine is a separate process. It reads commands on stdin (`frec`,
 `ganancia`, `norma`, `color`, `canales`, `grabar_iq`, `espectro 0|1`, `afc 0|1`,
-`escanear [auto] [INI FIN PASO]`, `salir`) and writes binary messages on stdout; the format is
+`escanear [auto] [INI FIN PASO]`, `deint 0|1|2`, `ruido 0|1|2`, `deenfasis 0|1`, `audio 0|1`,
+`subportadora MHZ`, `salir`) and writes binary messages on stdout; the format is
 documented in `motor/io/protocolo.h`. The messages added for the spectrum, the scanner and
 the AFC:
 
@@ -231,12 +329,18 @@ the AFC:
   `espectro 1`. Mode 2 has no bins; `index < total` means the scan was cut short, and
   `total = 0` that it was refused (video on screen with `auto`, or IQ being recorded).
 - `A` AFC: active u8 and the offset being corrected, float32 Hz, every 0.5 s.
+- `V` video now carries the height of the image sent: the field height by default, twice that in
+  Bob and Cuadro (576 PAL, 480 NTSC); the width is always 640 and the norm is the field's.
+- `U` audio: carrier u8 (1 while the subcarrier is detected, otherwise the PCM is silence), then
+  int16 little-endian mono PCM at 48 kHz, up to 100 samples (about 2 ms) per message. Sent only
+  after `audio 1`; `subportadora` takes 5.5, 6.0 or 6.5 (rounded to a multiple of 0.5 MHz).
 - `escanear auto` is the variant the window uses when there is no video: the engine refuses it
   if a field was decoded in the last second.
 
-On the command line the engine also takes `-A` (AFC on from the start) and `-S` (live spectrum
-on from the start), which are what the tests use since file playback without waits does not
-read commands.
+On the command line the engine also takes `-A` (AFC on from the start), `-S` (live spectrum
+on from the start), `-d 0|1|2`, `-n 0|1|2`, `-e` (de-emphasis) and `-U MHZ` (audio on), which are
+what the tests use since file playback without waits does not read commands, and `-T`, which
+prints how long each stage took per field.
 
 ## Limitations
 
@@ -249,7 +353,28 @@ read commands.
 - The AFC assumes the blanking level of a centered VTX (−1.7 MHz in the demodulator). A VTX
   with a very different deviation settles a few hundred kHz off, which is harmless; the scanner's
   centre frequency has the same kind of uncertainty (about 1 MHz).
-- One field is shown at a time (half vertical resolution, no deinterlacing).
+- Cost of each option (engine time per field, measured on synthetic signals; a field is 20 ms
+  of signal) and delay it adds to the 17 ms from the end of a field to the screen:
+
+  | Option | Engine | Window | Added delay |
+  |---|---|---|---|
+  | Campo (default) | 0 | 0 | 0 |
+  | Bob | +0.2 ms | +0.5 to 1.8 ms (taller image) | about +1 to 2 ms |
+  | Cuadro | +0.9 ms | same | about +1.5 to 3 ms |
+  | Ruido Suave / Fuerte | +0.5 ms | 0 | about +0.5 ms |
+  | Desénfasis | +0.5 ms | 0 | about +0.5 ms |
+  | Audio | +0.25 ms | 0 | none for the picture; the sound itself arrives about 30 to 50 ms after the signal |
+
+  The added delay is the sum of the stage timings (engine plus scaling in the window), not a
+  camera-to-photodiode measurement. It is processing time only; no option waits for another field. With the default
+  picture mode and everything else off, the engine does exactly what it did before.
+- Cuadro assumes the standard line numbering to put the two fields in the right rows; this was
+  verified on synthetic PAL and NTSC signals, not yet on a real VTX. If a real picture looks
+  doubled in Cuadro, use Bob.
+- Audio: the level is fixed (±75 kHz deviation is full scale), there is no volume control in the
+  window (use the system's); the sound drifts a little against the picture because the radio and
+  the sound card have different clocks, which the small buffers keep from growing. Audio is
+  untested with a real VTX and the player.
 - The picture is clean with a strong signal; FPV goggles still cope better with
   weak ones.
 
@@ -259,6 +384,7 @@ read commands.
 python3 tests/test_motor.py     # decoding
 python3 tests/test_fase1.py     # quality, recording, settings, headless mode (about a minute and a half)
 python3 tests/test_fase2.py     # FFT, spectrum, scanner, AFC, window in a virtual X server (about a minute)
+python3 tests/test_fase3.py     # frames, noise reduction, audio, recording with audio (about a minute and a half)
 ```
 
 They generate synthetic PAL and NTSC color bars, modulate them in FM and check
@@ -270,6 +396,16 @@ detection of carriers on synthetic bands (several video carriers, CW spurs and t
 the scan sequence of the engine, and that the AFC measures and corrects offsets of +700 kHz,
 −1.2 MHz and +1.8 MHz (and that without it a −1.2 MHz offset ruins the colors). The window test
 needs `xvfb-run` and never opens a window on your screen. No radio is needed.
+
+The third suite uses synthetic scenes (thin horizontal lines in alternate fields, a box that
+moves 24 px per field, pre-emphasised video, a tone FM-modulated on a subcarrier). It checks that
+Cuadro puts every line in its row for PAL and NTSC, that it does not comb on moving edges while
+a naive weave does, that the default mode is byte-identical to before, the noise numbers above
+(and that nothing trails behind a moving object), that the recovered audio tone is at the right
+frequency for each subcarrier, that it is silent without a subcarrier or with the wrong one, the
+recording with an audio track (fake `ffmpeg`), the player (fake command: nothing is ever played),
+the settings, the headless `fotos` and `audio`, and the window (keys `d`, `n`, `m`, and that the
+panel fits at the minimum size).
 
 ## License
 

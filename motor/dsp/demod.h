@@ -22,12 +22,16 @@ typedef struct {
     float prev_i, prev_q;
     float dc_i, dc_q;
     int invertir;
+    int deenfasis;              /* 1 = estante de desenfasis sobre el compuesto */
+    float de_b0, de_b1, de_a1, de_x, de_y;
     double giro;                /* rad/muestra que se le resta a la senal (AFC) */
     double fase_r, fase_i;      /* fase del oscilador de esa resta, al inicio del bloque */
     float tabla_r[TRAMO], tabla_i[TRAMO];   /* e^(-j giro k), k = 0..TRAMO-1 */
 } Demod;
 
 void demod_iniciar(Demod *d, int invertir);
+/* Desenfasis de video opcional: baja los agudos hasta la mitad (-6 dB), que es lo que
+ * deshace la preenfasis de algunos VTX. Un estante de un polo y un cero, en el compuesto. */
 /* Corrige un corrimiento de frecuencia: resta hz a la senal antes de demodular. */
 void demod_desplazar(Demod *d, double hz);
 /* Olvida la historia (despues de un corte en la senal). */

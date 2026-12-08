@@ -46,6 +46,20 @@ static int orden(char *linea, Ajustes *a)
         a->afc = atoi(arg);
         return CAMBIO_AFC;
     }
+    if (!strcmp(que, "deint"))
+        a->deint = atoi(arg);
+    if (!strcmp(que, "ruido"))
+        a->ruido = atoi(arg);
+    if (!strcmp(que, "deenfasis"))
+        a->deenfasis = atoi(arg);
+    if (!strcmp(que, "audio")) {
+        a->audio = atoi(arg);
+        return CAMBIO_AUDIO;
+    }
+    if (!strcmp(que, "subportadora")) {
+        a->subportadora = atof(arg);
+        return CAMBIO_AUDIO;
+    }
     if (!strcmp(que, "frec")) {
         a->mhz = atof(arg);
         return CAMBIO_FREC;
@@ -178,6 +192,14 @@ void protocolo_afc(int activo, float offset_hz)
     cabecera('A', 5);
     fputc(activo, stdout);
     fwrite(&offset_hz, 4, 1, stdout);
+    fflush(stdout);
+}
+
+void protocolo_audio(int portadora, const int16_t *pcm, int n)
+{
+    cabecera('U', (uint32_t)(1 + 2 * n));
+    fputc(portadora, stdout);
+    fwrite(pcm, 2, (size_t)n, stdout);
     fflush(stdout);
 }
 

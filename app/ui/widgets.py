@@ -27,20 +27,24 @@ class _Control(tk.Canvas):
 
 
 class Segmentado(_Control):
-    """Selector de una opcion entre varias, en una sola pastilla."""
+    """Selector de una opcion entre varias, en una sola pastilla. Con `etiqueta` lleva un
+    nombre a la izquierda (ocupa `ancho_etiqueta` pixeles)."""
 
-    def __init__(self, padre, opciones, valor, accion, ancho=T.ANCHO_UTIL, alto=36):
+    def __init__(self, padre, opciones, valor, accion, ancho=T.ANCHO_UTIL, alto=36,
+                 etiqueta="", ancho_etiqueta=64):
         super().__init__(padre, ancho, alto)
         self.opciones, self.valor, self.accion = opciones, valor, accion
+        self.etiqueta = etiqueta
+        self._x0 = 3 + (ancho_etiqueta if etiqueta else 0)     # donde empiezan las opciones
         self._sobre = None
-        self._ancho_op = (ancho - 6) // len(opciones)
+        self._ancho_op = (ancho - 3 - self._x0) // len(opciones)
         self.bind("<Button-1>", self._click)
         self.bind("<Motion>", self._mover)
         self.bind("<Leave>", lambda e: self._mover(None))
         self.dibujar()
 
     def _indice(self, x):
-        i = (x - 3) // self._ancho_op
+        i = (x - self._x0) // self._ancho_op
         return int(i) if 0 <= i < len(self.opciones) else None
 
     def _mover(self, evento):
@@ -62,8 +66,10 @@ class Segmentado(_Control):
         def pintar():
             self.create_image(0, 0, anchor="nw", image=T.caja(self.ancho, self.alto, T.RADIO, T.ELEVADO))
             w = self._ancho_op
+            if self.etiqueta:
+                self._texto(14, self.alto // 2, self.etiqueta, "texto", T.APAGADO)
             for i, op in enumerate(self.opciones):
-                x0 = 3 + i * w
+                x0 = self._x0 + i * w
                 elegido = op == self.valor
                 if elegido:
                     self.create_image(x0, 3, anchor="nw", image=T.caja(
@@ -205,20 +211,26 @@ class Ajuste(_Control):
 
 
 class Interruptor(_Control):
+    """Interruptor con nombre; `estado` (color) pone un punto junto al nombre."""
+
     def __init__(self, padre, texto, valor, accion, ancho, alto=40, atajo=""):
         super().__init__(padre, ancho, alto)
         self.texto, self.valor, self.accion, self.atajo = texto, valor, accion, atajo
+        self.estado = None
         self.bind("<Button-1>", lambda e: self.accion())
         self.dibujar()
 
-    def poner(self, valor):
-        self.valor = valor
+    def poner(self, valor, estado=None):
+        self.valor, self.estado = valor, estado
         self.dibujar()
 
     def dibujar(self):
         def pintar():
             self.create_image(0, 0, anchor="nw", image=T.caja(self.ancho, self.alto, T.RADIO, T.ELEVADO))
             self._texto(14, self.alto // 2, self.texto, "texto", T.TEXTO)
+            if self.estado:
+                self.create_image(14 + T.F["texto"].measure(self.texto) + 10, self.alto // 2 - 4,
+                                  anchor="nw", image=T.punto(8, self.estado))
             w, h = 38, 22
             x, y = self.ancho - 14 - w, (self.alto - h) // 2
             self.create_image(x, y, anchor="nw", image=T.caja(
@@ -227,7 +239,7 @@ class Interruptor(_Control):
             kx = x + w - 4 - d if self.valor else x + 4
             self.create_image(kx, y + 4, anchor="nw",
                               image=T.punto(d, T.ACENTO if self.valor else T.APAGADO))
-        self._pintar((self.valor,), pintar)
+        self._pintar((self.valor, self.estado), pintar)
 
 
 class FilaCanal(_Control):

@@ -13,6 +13,11 @@ void demod_iniciar(Demod *d, int invertir)
     d->fase_r = 1;
     filtro_pasabajos(d->h_iq, TAPS_IQ, 7.0e6);      /* saca ruido fuera del canal */
     filtro_pasabajos(d->h_luma, TAPS_LUMA, 3.0e6);  /* saca el color */
+    /* H(s) = (1 + s tz) / (1 + s tp): polo en 1 MHz, cero en 2 MHz, ganancia 1 en continua y 0.5 arriba */
+    double tp = 1 / (2 * M_PI * 1.0e6), tz = 1 / (2 * M_PI * 2.0e6), k = 2 * FS;
+    d->de_b0 = (float)((1 + k * tz) / (1 + k * tp));
+    d->de_b1 = (float)((1 - k * tz) / (1 + k * tp));
+    d->de_a1 = (float)((1 - k * tp) / (1 + k * tp));
 }
 
 void demod_desplazar(Demod *d, double hz)
@@ -110,6 +115,17 @@ void demod_procesar(Demod *d, const int8_t *iq, int n, Ventana *w)
                                    fi[k] * fi[k - 1] + fq[k] * fq[k - 1]);
     d->prev_i = fi[n - 1];
     d->prev_q = fq[n - 1];
+    if (d->deenfasis) {
+        float x1 = d->de_x, y1 = d->de_y;
+        for (int k = 0; k < n; k++) {
+            float x = v[k];
+            y1 = d->de_b0 * x + d->de_b1 * x1 - d->de_a1 * y1;
+            x1 = x;
+            v[k] = y1;
+        }
+        d->de_x = x1;
+        d->de_y = y1;
+    }
     w->nv += n;
 
     /* luma[i] queda centrada en v[i]; las primeras 31 no tienen historia */
