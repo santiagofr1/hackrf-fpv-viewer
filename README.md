@@ -129,27 +129,28 @@ HackRF ─► radio ─► demod ─► sincro ─► color ─► protocolo ─
 
 | File | Responsibility |
 |---|---|
-| `motor/radio.c` | IQ samples from the HackRF (or a file) into a ring buffer |
-| `motor/demod.c` | FM demodulation into composite video |
-| `motor/sincro.c` | finds fields and lines, detects PAL/NTSC |
-| `motor/color.c` | turns lines into RGB pixels (PAL/NTSC color decoding) |
+| `motor/io/radio.c` | IQ samples from the HackRF (or a file) into a ring buffer |
+| `motor/dsp/demod.c` | FM demodulation into composite video |
+| `motor/dsp/sincro.c` | finds fields and lines, detects PAL/NTSC |
+| `motor/dsp/color.c` | turns lines into RGB pixels (PAL/NTSC color decoding) |
+| `motor/dsp/calidad.c` | sync lock, SNR and lost fields |
+| `motor/dsp/filtros.c`, `motor/dsp/norma.h` | FIR filters and video standard parameters |
+| `motor/io/grabador_iq.c` | IQ recording to disk (own thread) and SigMF metadata |
+| `motor/io/protocolo.c` | commands in, frames, levels, quality and recording status out |
 | `motor/medidor.c` | measures every channel by hopping briefly |
-| `motor/calidad.c` | sync lock, SNR and lost fields |
-| `motor/grabador.c` | IQ recording to disk (own thread) and SigMF metadata |
-| `motor/protocolo.c` | commands in, frames, levels, quality and recording status out |
 | `motor/main.c` | wires the layers together |
-| `motor/filtros.c`, `motor/norma.h` | FIR filters and video standard parameters |
-| `app/motor.py` | builds, starts and talks to the engine |
-| `app/ventana.py` | graphical interface |
-| `app/canales.py` | channel table |
-| `app/ajustes.py` | saved settings |
-| `app/grabador.py` | video recording through `ffmpeg` |
-| `app/sigmf.py` | opening SigMF recordings |
+| `app/nucleo/motor.py` | builds, starts and talks to the engine |
+| `app/nucleo/ajustes.py` | saved settings |
+| `app/nucleo/canales.py` | channel table |
+| `app/grabacion/mp4.py` | video recording through `ffmpeg` |
+| `app/grabacion/sigmf.py` | opening SigMF recordings |
+| `app/ui/ventana.py` | main window, wires the interface together |
+| `app/ui/video.py`, `app/ui/widgets.py`, `app/ui/tema.py` | video view and status bar, controls, colors and fonts |
 | `app/cli.py` | headless mode |
 
 The engine is a separate process. It reads commands on stdin (`frec`,
 `ganancia`, `norma`, `color`, `canales`, `grabar_iq`, `salir`) and writes binary messages on
-stdout; the format is documented in `motor/protocolo.h`.
+stdout; the format is documented in `motor/io/protocolo.h`.
 
 ## Limitations
 

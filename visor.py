@@ -18,8 +18,8 @@ Lo ultimo usado (frecuencia, banda, formato, ganancia, color) se recuerda en
 import argparse
 import sys
 
-from app import ajustes
-from app.motor import Motor
+from app.nucleo import ajustes
+from app.nucleo.motor import Motor
 
 
 def leer_argumentos(argv=None):
@@ -54,7 +54,7 @@ def resolver_ajustes(a):
         if valor is not None:
             cfg[clave] = valor
     if a.freq is not None:
-        from app.canales import banda_de
+        from app.nucleo.canales import banda_de
         cfg["banda"] = banda_de(a.freq)
     if a.sin_color:
         cfg["color"] = False
@@ -67,13 +67,13 @@ def main(argv=None):
 
     archivo = None
     if a.archivo:
-        from app import sigmf
+        from app.grabacion import sigmf
         try:
             archivo, mhz = sigmf.resolver(a.archivo)
         except sigmf.ErrorCaptura as e:
             sys.exit(str(e))
         if mhz and a.freq is None:      # la captura sabe en que frecuencia se grabo
-            from app.canales import banda_de
+            from app.nucleo.canales import banda_de
             cfg["freq"], cfg["banda"] = mhz, banda_de(mhz)
 
     argumentos = ["-f", str(cfg["freq"]), "-l", str(cfg["lna"]), "-g", str(cfg["vga"])]
@@ -86,7 +86,7 @@ def main(argv=None):
         from app import cli
         sys.exit(cli.correr(a, cfg, argumentos))
 
-    from app.ventana import Ventana
+    from app.ui.ventana import Ventana
     motor = Motor(argumentos)
     guardar = not a.sin_ajustes
     try:

@@ -1,4 +1,4 @@
-#include "grabador.h"
+#include "grabador_iq.h"
 
 #include <errno.h>
 #include <pthread.h>

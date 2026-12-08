@@ -6,7 +6,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from app import motor
+from app.nucleo import motor
 
 RAIZ = Path(__file__).resolve().parent.parent
 

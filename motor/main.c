@@ -7,7 +7,7 @@
 #include "calidad.h"
 #include "color.h"
 #include "demod.h"
-#include "grabador.h"
+#include "grabador_iq.h"
 #include "medidor.h"
 #include "norma.h"
 #include "protocolo.h"

@@ -23,7 +23,7 @@ def hay_ffmpeg():
 
 
 def carpeta_por_defecto():
-    return Path(__file__).resolve().parent.parent / "grabaciones"
+    return Path(__file__).resolve().parent.parent.parent / "grabaciones"
 
 
 def nombre(carpeta, sufijo):

@@ -15,8 +15,9 @@ from unittest import mock
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from app import ajustes, motor, sigmf  # noqa: E402
-from app import grabador as G  # noqa: E402
+from app.nucleo import ajustes, motor  # noqa: E402
+from app.grabacion import sigmf  # noqa: E402
+from app.grabacion import mp4 as G  # noqa: E402
 from tests import ayuda  # noqa: E402
 from tests.senal import generar  # noqa: E402
 

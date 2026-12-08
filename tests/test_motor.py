@@ -10,7 +10,7 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from app import motor  # noqa: E402
+from app.nucleo import motor  # noqa: E402
 from tests.senal import BARRAS, generar  # noqa: E402
 
 

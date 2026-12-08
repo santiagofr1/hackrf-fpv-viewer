@@ -6,14 +6,14 @@ from pathlib import Path
 
 from PIL import Image
 
-from . import ajustes as cfg_ajustes
-from . import grabador as G
+from ..nucleo import ajustes as cfg_ajustes
+from ..grabacion import mp4 as G
 from . import tema as T
-from .canales import BANDAS, banda_de
+from ..nucleo.canales import BANDAS, banda_de
 from .video import BarraEstado, VistaVideo
 from .widgets import Ajuste, Boton, BotonGrabar, FilaCanal, Frecuencia, Interruptor, Segmentado
 
-CAPTURAS = Path(__file__).resolve().parent.parent / "capturas"
+CAPTURAS = Path(__file__).resolve().parent.parent.parent / "capturas"
 SIN_VIDEO = "Sin video"
 ESPACIO_MINIMO_IQ = 2_000_000_000   # bytes libres para empezar a grabar IQ (32 MB/s)
 

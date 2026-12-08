@@ -5,9 +5,9 @@ from pathlib import Path
 
 from PIL import Image
 
-from . import grabador as G
-from .canales import BANDAS
-from .motor import Motor
+from .grabacion import mp4 as G
+from .nucleo.canales import BANDAS
+from .nucleo.motor import Motor
 
 ESPERA_VIDEO = 10       # segundos para que aparezca video antes de rendirse
 HAY_SENAL = 10          # dB sobre el ruido para marcar un canal con senal (como en la ventana)

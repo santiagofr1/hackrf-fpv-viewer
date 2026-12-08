@@ -1,11 +1,11 @@
-"""Maneja el motor en C: lo compila, lo arranca y habla su protocolo (ver motor/protocolo.h)."""
+"""Maneja el motor en C: lo compila, lo arranca y habla su protocolo (ver motor/io/protocolo.h)."""
 import math
 import struct
 import subprocess
 import threading
 from pathlib import Path
 
-CARPETA = Path(__file__).resolve().parent.parent / "motor"
+CARPETA = Path(__file__).resolve().parent.parent.parent / "motor"
 BINARIO = CARPETA / "fpv_motor"
 NORMAS = ("NTSC", "PAL")
 

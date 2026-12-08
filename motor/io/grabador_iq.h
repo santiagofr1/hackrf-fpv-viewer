@@ -2,8 +2,8 @@
  * El bucle del motor solo copia a una cola; un hilo aparte escribe al disco,
  * asi un disco lento nunca frena la radio (si se llena la cola se descartan bloques
  * y la grabacion lo registra como corte). */
-#ifndef GRABADOR_H
-#define GRABADOR_H
+#ifndef GRABADOR_IQ_H
+#define GRABADOR_IQ_H
 
 #include <stddef.h>
 #include <stdint.h>
