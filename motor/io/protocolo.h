@@ -21,7 +21,7 @@
  *   'S' espectro: modo u8 (0 vivo, 1 salto del escaner, 2 fin del escaner), centro float64 (MHz),
  *                indice u8, total u8 (saltos hechos / saltos del escaner; 0 en vivo),
  *                n u16, n x float32 dB respecto de plena escala. Son ESP_N=1024 bins que cubren
- *                centro +-8 MHz (15.625 kHz cada uno; el bin n/2 es el centro). En vivo se envia
+ *                centro +-10 MHz (19.53 kHz cada uno; el bin n/2 es el centro). En vivo se envia
  *                unas 17 veces por segundo, si se pidio con `espectro 1`. El modo 2 no trae bins
  *                (n = 0); indice < total significa que el escaneo se corto. El modo 3 es el espectro de
  *                un canal que mide el medidor (indice y total 0), una vez por canal y por ronda.

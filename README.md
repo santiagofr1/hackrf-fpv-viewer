@@ -13,7 +13,7 @@ Receive only, nothing is ever transmitted.
   above the noise floor. Channels with a signal are shown in green.
 - Low latency: about 17 ms from the end of a field to the screen, measured.
   The signal processing is written in C; the window is Python/Tkinter.
-- Large waterfall under the video, always on, in two views: the tuned window (±8 MHz) or the
+- Large waterfall under the video, always on, in two views: the tuned window (±10 MHz) or the
   whole band, with the tuned frequency and the standard channels marked.
 - Automatic band scanner: while there is no video it scans 5620–5960 MHz every few seconds,
   finds FM video carriers anywhere (not only on the standard channels) and marks them on the
@@ -58,12 +58,14 @@ python3 visor.py                     # live, on the last channel used (first run
 python3 visor.py -f 5732             # start on another frequency (MHz)
 python3 visor.py --norma pal         # force PAL (auto, pal, ntsc)
 python3 visor.py --sin-afc           # AFC off (for tests; it is always on in the window)
+python3 visor.py --sin-amp           # HackRF RF amplifier off (on by default; for a drone close enough to saturate)
+python3 visor.py --filtro 5.5        # IQ filter before the FM demodulator, MHz each side (2-9.5, default 7), for tests
 python3 visor.py --ruido fuerte      # force the noise reduction (nada, suave, fuerte; default auto), for tests
 python3 visor.py --deint bob         # picture mode (campo, bob, cuadro; default cuadro), for tests
 python3 visor.py --subportadora 6.0  # fix the sound subcarrier instead of searching (6.5, 6.0, 5.5)
 python3 visor.py --sin-color         # black and white, for tests (--deenfasis: video de-emphasis)
-python3 visor.py --archivo take.bin  # play an IQ recording (int8, 16 MS/s)
-python3 visor.py --archivo take.sigmf-meta   # or a SigMF recording (ci8, 16 MS/s)
+python3 visor.py --archivo take.bin  # play an IQ recording (int8, 20 MS/s)
+python3 visor.py --archivo take.sigmf-meta   # or a SigMF recording (ci8, 20 MS/s)
 ```
 
 The C engine is compiled automatically on first start (or with `make -C motor`).
@@ -142,8 +144,8 @@ on and has no controls. The engine looks for the subcarrier by itself: it starts
 if the carrier is not detected for about a second, tries 6.0 and then 5.5, and stays on the one
 it finds (it searches again if that one is lost for a second). With no subcarrier at all nothing
 is played. `--subportadora 6.0` (or 6.5, 5.5) fixes it instead. The engine, per 2 ms block:
-mixes the composite down by the subcarrier frequency and sums 16 samples (1 MS/s), filters
-the channel to ±100 kHz and decimates to 200 kS/s, takes the FM discriminator, applies the
+mixes the composite down by the subcarrier frequency and sums 16 samples (1.25 MS/s), filters
+the channel to ±100 kHz and decimates to 250 kS/s, takes the FM discriminator, applies the
 de-emphasis (50 µs for PAL, 75 µs for NTSC), filters at 15 kHz and resamples to 48 kHz with
 cubic interpolation. Full scale is a deviation of ±75 kHz. The result is 16-bit mono PCM, sent
 to the window as `U` messages and played with `pw-play` (or `aplay`) with a 30 ms buffer; the
@@ -170,7 +172,7 @@ silent too, which is why the search moves on.
 Under the video, always visible: about 28 % of the height of the left column (the video shrinks
 to make room and stays 4:3). The *Window* / *Band* selector at its top right chooses the view:
 
-- **Window**: what the radio sees around the tuned frequency, ±8 MHz, as a waterfall (newest at
+- **Window**: what the radio sees around the tuned frequency, ±10 MHz, as a waterfall (newest at
   the top, colour = level above the noise floor) with the frequency axis under it. The dashed
   line is the tuned frequency; the names above are the standard channels that fall in the
   window. It
@@ -248,9 +250,9 @@ The status bar shows, refreshed twice a second:
   with a small queue; if `ffmpeg` cannot keep up, frames are dropped instead of making
   the window lag. Without `ffmpeg` the button shows how to install it.
 - **IQ** (headless only, `--sin-ventana iq`; no button in the window): the raw radio signal as
-  interleaved int8 I/Q at 16 MS/s, written by the engine from a separate thread, plus a SigMF
-  `.sigmf-meta` (`ci8`, sample rate, center frequency, UTC time, `HackRF One`). It is **32 MB per
-  second** (about 1.9 GB per minute). Channel measurement is paused while recording so the
+  interleaved int8 I/Q at 20 MS/s, written by the engine from a separate thread, plus a SigMF
+  `.sigmf-meta` (`ci8`, sample rate, center frequency, UTC time, `HackRF One`). It is **40 MB per
+  second** (about 2.4 GB per minute). Channel measurement is paused while recording so the
   frequency stays fixed. If you retune, or blocks are dropped because the disk is too slow, a
   new `captures` segment is added to the metadata.
 
@@ -341,7 +343,7 @@ the AFC:
 
 - `S` spectrum: mode u8 (0 live, 1 scan hop, 2 end of scan), centre float64 (MHz), index u8,
   total u8, n u16 and n float32 dB relative to full scale. The 1024 bins cover the centre
-  ±8 MHz, 15.625 kHz each, bin 512 being the centre. Live spectra are sent only after
+  ±10 MHz, 19.53 kHz each, bin 512 being the centre. Live spectra are sent only after
   `espectro 1`. Mode 2 has no bins; `index < total` means the scan was cut short, and
   `total = 0` that it was refused (video on screen with `auto`, or IQ being recorded).
 - `A` AFC: active u8 and the offset being corrected, float32 Hz, every 0.5 s.

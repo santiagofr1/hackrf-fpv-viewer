@@ -2,7 +2,7 @@
 import json
 from pathlib import Path
 
-FS = 16_000_000
+FS = 20_000_000
 
 
 class ErrorCaptura(Exception):

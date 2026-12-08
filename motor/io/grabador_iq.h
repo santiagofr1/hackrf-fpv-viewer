@@ -1,4 +1,4 @@
-/* Grabacion de IQ crudo (int8 entrelazado, 16 MS/s) con su .sigmf-meta.
+/* Grabacion de IQ crudo (int8 entrelazado, 20 MS/s) con su .sigmf-meta.
  * El bucle del motor solo copia a una cola; un hilo aparte escribe al disco,
  * asi un disco lento nunca frena la radio (si se llena la cola se descartan bloques
  * y la grabacion lo registra como corte). */

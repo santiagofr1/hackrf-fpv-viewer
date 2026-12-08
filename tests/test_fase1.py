@@ -31,7 +31,7 @@ def senal(norma, segundos=1.2, con_ruido=0.0):
 
 
 def ruido(sigma, segundos=1.2, semilla=2):
-    return np.random.default_rng(semilla).normal(0, sigma, int(segundos * 32e6)).astype(np.int8)
+    return np.random.default_rng(semilla).normal(0, sigma, int(segundos * 40e6)).astype(np.int8)
 
 
 class Calidad(unittest.TestCase):
@@ -59,7 +59,8 @@ class Calidad(unittest.TestCase):
 
     def test_enganche_parcial(self):
         # al borde de lo decodificable se pierden campos: el enganche tiene que bajar
-        q = ayuda.informes_calidad(senal("PAL", 2.0, 0.33))[-1]
+        # 0.37 = 0.33 * raiz(20/16): el mismo ruido por MHz que a 16 MS/s
+        q = ayuda.informes_calidad(senal("PAL", 2.0, 0.37))[-1]
         self.assertLess(q[0], 70)
         self.assertGreater(q[3], 0, "tiene que contar los campos perdidos")
 
@@ -109,7 +110,7 @@ class GrabacionIQ(unittest.TestCase):
         meta = json.loads(salida.with_suffix(".sigmf-meta").read_text())
         g = meta["global"]
         self.assertEqual((g["core:datatype"], g["core:sample_rate"], g["core:hw"]),
-                         ("ci8", 16_000_000, "HackRF One"))
+                         ("ci8", 20_000_000, "HackRF One"))
         self.assertEqual(meta["captures"][0]["core:sample_start"], 0)
         self.assertEqual(meta["captures"][0]["core:frequency"], 5_732_000_000)
         self.assertRegex(meta["captures"][0]["core:datetime"], r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$")
@@ -134,7 +135,7 @@ class GrabacionIQ(unittest.TestCase):
 
     def test_resolver_rechaza_formatos_que_no_sirven(self):
         (self.dir / "x.sigmf-data").write_bytes(b"\0" * 10)
-        for glob, texto in (({"core:datatype": "cf32_le", "core:sample_rate": 16e6}, "cf32"),
+        for glob, texto in (({"core:datatype": "cf32_le", "core:sample_rate": 20e6}, "cf32"),
                             ({"core:datatype": "ci8", "core:sample_rate": 8e6}, "8")):
             (self.dir / "x.sigmf-meta").write_text(json.dumps({"global": glob, "captures": []}))
             with self.assertRaisesRegex(sigmf.ErrorCaptura, texto):

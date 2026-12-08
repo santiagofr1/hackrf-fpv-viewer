@@ -7,11 +7,12 @@
 #include "filtros.h"
 #include "norma.h"
 
-#define DEC_A 16                /* 16 MS/s -> 1 MS/s: suma de 16 muestras */
-#define DEC_B 5                 /* 1 MS/s -> 200 kS/s */
-#define FS_B 200000.0
-#define TAPS_B 63               /* pasabajos de canal: +-100 kHz a 1 MS/s */
-#define TAPS_AUD 101            /* pasabajos de audio: 15 kHz a 200 kS/s */
+#define DEC_A 16                /* 20 MS/s -> 1.25 MS/s: suma de 16 muestras */
+#define DEC_B 5                 /* 1.25 MS/s -> 250 kS/s */
+#define FS_B (FS / DEC_A / DEC_B)
+#define PER 40                  /* periodo del mezclador: 0.5 MHz a 20 MS/s */
+#define TAPS_B 63               /* pasabajos de canal: +-100 kHz a 1.25 MS/s */
+#define TAPS_AUD 101            /* pasabajos de audio: 15 kHz a 250 kS/s */
 #define MAX_A (32768 / DEC_A)
 #define MAX_B (MAX_A / DEC_B + 2)
 #define DESVIO_MAX 75000.0      /* Hz que corresponden a plena escala */
@@ -23,8 +24,8 @@
 
 struct Audio {
     int activo, periodo;
-    float c[32], s[32];                 /* mezclador, periodo 32 muestras */
-    int fase;
+    float c[2 * PER], s[2 * PER];       /* mezclador, periodo PER muestras (dos vueltas seguidas) */
+    int fase;                           /* donde arranca el proximo grupo en c y s */
     float h_b[TAPS_B], h_aud[TAPS_AUD];
     double gan_ruido;                   /* suma h^2 del canal: potencia de un ruido plano */
     float ha_i[TAPS_B - 1 + MAX_A], ha_q[TAPS_B - 1 + MAX_A];
@@ -44,7 +45,7 @@ struct Audio {
 Audio *audio_crear(void)
 {
     Audio *a = calloc(1, sizeof *a);
-    filtro_pasabajos(a->h_b, TAPS_B, 100e3 / 1e6 * FS);     /* el filtro se disena sobre FS */
+    filtro_pasabajos(a->h_b, TAPS_B, 100e3 * DEC_A);        /* el filtro se disena sobre FS */
     filtro_pasabajos(a->h_aud, TAPS_AUD, 15e3 / FS_B * FS);
     for (int k = 0; k < TAPS_B; k++)
         a->gan_ruido += (double)a->h_b[k] * a->h_b[k];
@@ -64,11 +65,12 @@ void audio_desenfasis(Audio *a, double us)
 
 void audio_configurar(Audio *a, int activo, double mhz)
 {
-    int m = (int)lround(mhz * 2);               /* multiplos de 0.5 MHz: periodo de 32 muestras */
-    for (int k = 0; k < 32; k++) {
-        a->c[k] = (float)cos(2 * M_PI * m * k / 32.0);
-        a->s[k] = (float)sin(2 * M_PI * m * k / 32.0);
+    int m = (int)lround(mhz * 2);               /* multiplos de 0.5 MHz: periodo de PER muestras */
+    for (int k = 0; k < 2 * PER; k++) {
+        a->c[k] = (float)cos(2 * M_PI * m * k / PER);
+        a->s[k] = (float)sin(2 * M_PI * m * k / PER);
     }
+    a->fase = 0;
     a->activo = activo;
     a->abierto = 0;
     a->gan = 0;
@@ -82,14 +84,15 @@ void audio_configurar(Audio *a, int activo, double mhz)
 int audio_procesar(Audio *a, const float *v, int n, int16_t *pcm, int *portadora)
 {
     *portadora = 0;
-    if (!a->activo || n % 32 || n > 32768)
+    if (!a->activo || n % DEC_A || n > 32768)
         return 0;
     int na = n / DEC_A;
 
     /* 1. a banda base: x * e^(-j 2 pi f t), sumando de a 16 */
     float *ai = a->ha_i + (TAPS_B - 1), *aq = a->ha_q + (TAPS_B - 1);
     for (int g = 0; g < na; g++) {
-        const float *x = v + g * DEC_A, *c = a->c + ((g & 1) << 4), *s = a->s + ((g & 1) << 4);
+        const float *x = v + g * DEC_A, *c = a->c + a->fase, *s = a->s + a->fase;
+        a->fase = (a->fase + DEC_A) % PER;
         float si = 0, sq = 0;
         for (int k = 0; k < DEC_A; k++) {
             si += x[k] * c[k];

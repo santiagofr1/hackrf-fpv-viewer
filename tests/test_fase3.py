@@ -176,8 +176,8 @@ class ReduccionDeRuido(unittest.TestCase):
         iq = gen("PAL", 0.4).copy()
         rng = np.random.default_rng(5)
         for k in range(3):      # a unos 150 ms, tres lineas seguidas de ruido puro
-            ini = (int(0.15 * 16e6) + 80 * 1024 + k * 1024) * 2
-            iq[ini:ini + 2 * 1024] = rng.integers(-100, 100, 2 * 1024)
+            ini = (int(0.15 * 20e6) + 80 * 1280 + k * 1280) * 2     # una linea PAL: 1280 muestras
+            iq[ini:ini + 2 * 1280] = rng.integers(-100, 100, 2 * 1280)
         sin = ayuda.cuadros(iq, "-n", "0")
         con = ayuda.cuadros(iq, "-n", "2")
         malas = lambda fs: max(np.abs(np.diff(f[:, :, 1].astype(float), axis=0)).max() for f in fs[5:12])  # noqa
@@ -247,7 +247,8 @@ class RuidoAutomatico(unittest.TestCase):
     def test_cambia_de_a_poco(self):
         # limpio y despues muy ruidoso: va de Nada a Fuerte por pasos, con 2 s entre cambios
         # trozos de 0.5 s repetidos: generar 1.5 s de una vez pasa los 4 GB de RAM
-        iq = np.concatenate([gen("PAL", 0.5, None, 0.03)] * 3 + [gen("PAL", 0.5, None, 0.25)] * 9)
+        # 0.28 = 0.25 * raiz(20/16): el mismo ruido por MHz que a 16 MS/s, bien adentro de Fuerte
+        iq = np.concatenate([gen("PAL", 0.5, None, 0.03)] * 3 + [gen("PAL", 0.5, None, 0.28)] * 9)
         n = [r for _, r in self.niveles(iq, "-n", "3")]
         self.assertEqual(n[0], 0)
         self.assertEqual(n[-1], 2)
@@ -407,10 +408,10 @@ class AudioSubportadora(unittest.TestCase):
         taps, m = 31, 30
         k = np.arange(taps)
         x = k - m / 2
-        h = np.where(x == 0, 2 * 7e6 / 16e6, np.sin(2 * np.pi * 7e6 / 16e6 * x) / (np.pi * np.where(x == 0, 1, x)))
+        h = np.where(x == 0, 2 * 7e6 / 20e6, np.sin(2 * np.pi * 7e6 / 20e6 * x) / (np.pi * np.where(x == 0, 1, x)))
         h = h * (0.54 - 0.46 * np.cos(2 * np.pi * k / m))
         h /= h.sum()
-        db = lambda f: 20 * np.log10(abs((h * np.exp(-2j * np.pi * f / 16e6 * k)).sum()))  # noqa
+        db = lambda f: 20 * np.log10(abs((h * np.exp(-2j * np.pi * f / 20e6 * k)).sum()))  # noqa
         self.assertGreater(db(5.5e6), -0.5)
         self.assertGreater(db(6.0e6), -0.5)
         self.assertGreater(db(6.5e6), -1.5)

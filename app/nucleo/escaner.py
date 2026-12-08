@@ -6,10 +6,10 @@ from collections import namedtuple
 
 from .canales import canal_cercano
 
-BIN_MHZ = 16.0 / 1024           # un bin del espectro del motor
-UTIL = 416                      # bins que se usan a cada lado del centro (+-6.5 MHz)
+BIN_MHZ = 20.0 / 1024           # un bin del espectro del motor (20 MS/s)
+UTIL = 333                      # bins que se usan a cada lado del centro (+-6.5 MHz)
 HUECO = 3                       # bins alrededor del centro que se descartan (espiga de continua)
-DECIMAR = 4                     # el perfil tiene un punto cada 4 bins (62.5 kHz)
+DECIMAR = 4                     # el perfil tiene un punto cada 4 bins (78.125 kHz)
 PASO_MHZ = BIN_MHZ * DECIMAR
 
 SUAVIZADO_MHZ = 2.0             # promedio movil antes de buscar picos
@@ -25,7 +25,7 @@ Senal = namedtuple("Senal", "mhz db ancho canal")   # db sobre el ruido, ancho e
 
 
 def armar_perfil(saltos):
-    """saltos: [(centro MHz, [dB x 1024])] -> (MHz del primer punto, [dB cada 62.5 kHz]).
+    """saltos: [(centro MHz, [dB x 1024])] -> (MHz del primer punto, [dB cada 78.125 kHz]).
     Cada punto sale del salto en cuyo centro esta mas cerca; los bins del centro se
     interpolan."""
     centros = [c for c, _ in saltos]

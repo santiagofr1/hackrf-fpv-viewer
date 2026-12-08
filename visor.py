@@ -38,9 +38,14 @@ def leer_argumentos(argv=None):
     ap.add_argument("-g", "--vga", type=int, help="0-62, in steps of 2")
     ap.add_argument("--norma", choices=("auto", "pal", "ntsc"), help="video format")
     ap.add_argument("--sin-color", action="store_true", help="black and white picture (for tests)")
+    ap.add_argument("--sin-amp", action="store_true",
+                    help="turn the HackRF RF amplifier off (on by default; off if a near drone saturates)")
+    ap.add_argument("--filtro", type=float, default=7.0, metavar="MHZ",
+                    help="for tests. IQ filter before the FM demodulator, MHz each side of the carrier "
+                         "(2-9.5, default 7; wider passes more of a wide signal and also more noise)")
     ap.add_argument("--sin-afc", action="store_true", help="turn the automatic frequency correction (AFC) off (for tests)")
     ap.add_argument("--archivo", help="play an IQ capture (.bin, .sigmf-data or "
-                                      ".sigmf-meta, 16 MS/s) instead of the HackRF")
+                                      ".sigmf-meta, 20 MS/s) instead of the HackRF")
     ap.add_argument("--deint", choices=DEINT, default="cuadro",
                     help="for tests. picture: campo (field, lowest latency), bob or cuadro "
                          "(full frame, motion-adaptive weave; default)")
@@ -84,6 +89,10 @@ def argumentos_motor(a, cfg, archivo=None):
     argumentos = ["-f", str(cfg["freq"]), "-l", str(cfg["lna"]), "-g", str(cfg["vga"])]
     if archivo:
         argumentos += ["-a", str(archivo)]
+    if a.sin_amp:
+        argumentos += ["-P", "0"]
+    if a.filtro != 7.0:
+        argumentos += ["-B", f"{a.filtro:g}"]
     if a.invertir:
         argumentos.append("-i")
     if not a.sin_afc:

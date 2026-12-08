@@ -6,12 +6,12 @@
 #include "filtros.h"
 #include "norma.h"
 
-void demod_iniciar(Demod *d, int invertir)
+void demod_iniciar(Demod *d, int invertir, double corte_mhz)
 {
     memset(d, 0, sizeof *d);
     d->invertir = invertir;
     d->fase_r = 1;
-    filtro_pasabajos(d->h_iq, TAPS_IQ, 7.0e6);      /* saca ruido fuera del canal */
+    filtro_pasabajos(d->h_iq, TAPS_IQ, corte_mhz * 1e6);   /* saca ruido fuera del canal */
     filtro_pasabajos(d->h_luma, TAPS_LUMA, 3.0e6);  /* saca el color */
     /* H(s) = (1 + s tz) / (1 + s tp): polo en 1 MHz, cero en 2 MHz, ganancia 1 en continua y 0.5 arriba */
     double tp = 1 / (2 * M_PI * 1.0e6), tz = 1 / (2 * M_PI * 2.0e6), k = 2 * FS;

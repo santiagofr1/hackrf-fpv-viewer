@@ -4,7 +4,7 @@
 
 #include <stdint.h>
 
-#define VENTANA_MAX (1 << 20)   /* muestras: unos 3 campos */
+#define VENTANA_MAX 1310720     /* muestras: unos 3 campos a 20 MS/s */
 #define BLOQUE_MAX 32768        /* muestras IQ por llamada */
 #define TAPS_IQ 31
 #define TRAMO 256               /* muestras que comparten una fase en la mezcla */
@@ -29,7 +29,8 @@ typedef struct {
     float tabla_r[TRAMO], tabla_i[TRAMO];   /* e^(-j giro k), k = 0..TRAMO-1 */
 } Demod;
 
-void demod_iniciar(Demod *d, int invertir);
+/* corte_mhz: el pasabajos de IQ antes del discriminador (a cada lado de la portadora). */
+void demod_iniciar(Demod *d, int invertir, double corte_mhz);
 /* Desenfasis de video opcional: baja los agudos hasta la mitad (-6 dB), que es lo que
  * deshace la preenfasis de algunos VTX. Un estante de un polo y un cero, en el compuesto. */
 /* Corrige un corrimiento de frecuencia: resta hz a la senal antes de demodular. */

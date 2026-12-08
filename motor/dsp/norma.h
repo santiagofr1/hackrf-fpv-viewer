@@ -2,7 +2,7 @@
 #ifndef NORMA_H
 #define NORMA_H
 
-#define FS 16000000.0       /* muestras IQ por segundo */
+#define FS 20000000.0       /* muestras IQ por segundo */
 #define ANCHO 640           /* pixeles por linea de salida */
 #define ALTO_MAX 288
 

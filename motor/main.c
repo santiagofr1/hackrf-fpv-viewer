@@ -192,9 +192,11 @@ int main(int argc, char **argv)
 {
     Ajustes a = { .mhz = 5658, .lna = 32, .vga = 22, .norma = NORMA_AUTO, .color = 1,
                   .subportadora = 6.5 };
+    int amp = 1;
+    double corte = 7.0;     /* MHz del filtro de IQ */
     const char *archivo = NULL, *grabar = NULL;
     int rapido = 0, invertir = 0, op;
-    while ((op = getopt(argc, argv, "f:l:g:a:G:riASd:n:eU:TC")) != -1) {
+    while ((op = getopt(argc, argv, "f:l:g:a:G:riASd:n:eU:TCP:B:")) != -1) {
         switch (op) {
         case 'f': a.mhz = atof(optarg); break;
         case 'l': a.lna = atoi(optarg); break;
@@ -211,17 +213,23 @@ int main(int argc, char **argv)
         case 'U': a.audio = 1; a.subportadora = atof(optarg); break;    /* 0 o "auto": busca sola */
         case 'C': a.color = 0; break;
         case 'T': medir_tiempos = 1; break;
+        case 'P': amp = atoi(optarg); break;            /* amplificador de RF: 1 (por defecto) o 0 */
+        case 'B': corte = atof(optarg); break;          /* filtro de IQ, MHz a cada lado (2-9.5) */
         default:
-            fprintf(stderr, "uso: %s [-f MHz] [-l LNA] [-g VGA] [-a archivo [-r]] [-G salida.sigmf-data] [-i] [-A] [-S] [-d 0|1|2] [-n 0|1|2|3] [-e] [-U MHz|auto] [-C] [-T]\n", argv[0]);
+            fprintf(stderr, "uso: %s [-f MHz] [-l LNA] [-g VGA] [-a archivo [-r]] [-G salida.sigmf-data] [-i] [-A] [-S] [-d 0|1|2] [-n 0|1|2|3] [-e] [-U MHz|auto] [-C] [-T] [-P 0|1] [-B MHz]\n", argv[0]);
             return 2;
         }
     }
     signal(SIGPIPE, SIG_IGN);
-    demod_iniciar(&demod, invertir);
+    if (corte < 2 || corte > 9.5) {
+        fprintf(stderr, "-B: entre 2 y 9.5 MHz\n");
+        return 2;
+    }
+    demod_iniciar(&demod, invertir, corte);
     color_iniciar();
     audio = audio_crear();
     audio_aplicar(&a);
-    if (!radio_abrir(archivo, rapido && archivo, a.mhz, a.lna, a.vga)) {
+    if (!radio_abrir(archivo, rapido && archivo, a.mhz, a.lna, a.vga, amp, corte)) {
         protocolo_error(radio_error());
         return 1;
     }

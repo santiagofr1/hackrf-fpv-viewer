@@ -59,7 +59,7 @@ static int fallo(const char *que, int codigo)
     return 0;
 }
 
-int radio_abrir(const char *archivo, int rapido, double mhz, int lna, int vga)
+int radio_abrir(const char *archivo, int rapido, double mhz, int lna, int vga, int amp, double corte_mhz)
 {
     sin_esperas = rapido;
     if (archivo) {
@@ -77,7 +77,10 @@ int radio_abrir(const char *archivo, int rapido, double mhz, int lna, int vga)
     if (r != HACKRF_SUCCESS)
         return fallo("no se puede abrir el HackRF (desconectado o en uso?)", r);
     hackrf_set_sample_rate(placa, BYTES_POR_SEGUNDO / 2);
-    hackrf_set_baseband_filter_bandwidth(placa, 15000000);
+    /* filtro analogico (ancho total): 15 MHz alcanza para un filtro de IQ de hasta +-7.5 MHz;
+     * mas ancho necesita el de 20 MHz, que filtra menos lo que se pliega desde afuera */
+    hackrf_set_baseband_filter_bandwidth(placa, corte_mhz <= 7.5 ? 15000000 : 20000000);
+    hackrf_set_amp_enable(placa, amp ? 1 : 0);
     radio_ganancia(lna, vga);
     radio_sintonizar(mhz);
     if ((r = hackrf_start_rx(placa, recibir, NULL)) != HACKRF_SUCCESS)

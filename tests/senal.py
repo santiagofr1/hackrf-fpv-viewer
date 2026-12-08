@@ -1,7 +1,7 @@
 """Genera senal FPV sintetica (barras de color moduladas en FM) para probar sin radio."""
 import numpy as np
 
-FS = 16_000_000
+FS = 20_000_000
 BARRAS = [(.75, .75, .75), (.75, .75, 0), (0, .75, .75), (0, .75, 0),
           (.75, 0, .75), (.75, 0, 0), (0, 0, .75), (0, 0, 0)]
 NORMAS = {
@@ -44,7 +44,7 @@ def preenfatizar(ire):
 
 
 def fase_video(norma, segundos=0.2, escena=None, audio=None, preenfasis=False):
-    """Fase (rad) de una portadora modulada en FM con barras de color, a 16 MS/s.
+    """Fase (rad) de una portadora modulada en FM con barras de color, a 20 MS/s.
     escena(fila, x, campo) -> (r, g, b): imagen del cuadro entero (fila 0 = arriba, x de 0 a 1,
     el campo de arriba pone las filas pares), cada campo en su instante (campo = n de campo).
     audio = (subportadora Hz, amplitud IRE, tono Hz, desvio Hz): audio FM sumado al compuesto.

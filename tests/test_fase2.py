@@ -87,18 +87,18 @@ class Espectro(unittest.TestCase):
         motor.compilar()
 
     def test_tono_en_su_bin_y_con_su_nivel(self):
-        n = int(0.3 * 16e6)
+        n = int(0.3 * 20e6)
         t = np.arange(n)
         rng = np.random.default_rng(1)
-        z = 100 * np.exp(2j * np.pi * 3.0e6 * t / 16e6) + rng.normal(0, 3, n) + 1j * rng.normal(0, 3, n)
+        z = 100 * np.exp(2j * np.pi * 3.125e6 * t / 20e6) + rng.normal(0, 3, n) + 1j * rng.normal(0, 3, n)
         iq = np.empty(2 * n, np.int8)
         iq[::2], iq[1::2] = np.round(z.real), np.round(z.imag)
         mensajes = espectros(iq)
         self.assertGreaterEqual(len(mensajes), 4)      # ~17 por segundo de senal
         modo, centro, indice, total, db = mensajes[2]
         self.assertEqual((modo, centro, indice, total, len(db)), (0, 5658.0, 0, 0, 1024))
-        self.assertEqual(int(np.argmax(db)), 512 + 192)            # +3 MHz / 15.625 kHz
-        self.assertAlmostEqual(db[704], 20 * np.log10(100 / 128), delta=0.3)
+        self.assertEqual(int(np.argmax(db)), 512 + 160)            # +3.125 MHz / 19.53125 kHz
+        self.assertAlmostEqual(db[672], 20 * np.log10(100 / 128), delta=0.3)
         esperado = ayuda.espectro_numpy(iq[:2 * 1024 * 300])      # el mismo calculo con numpy
         self.assertAlmostEqual(float(np.median(db)), float(np.median(esperado)), delta=1.0)
 
@@ -191,9 +191,9 @@ class DeteccionDePicos(unittest.TestCase):
             db[510:515] = -30
             saltos.append((c, list(db)))
         f0, db = escaner.armar_perfil(saltos)
-        self.assertAlmostEqual(f0, 5626 - 8 + 1.5 * 16 / 1024, places=3)
+        self.assertAlmostEqual(f0, 5626 - 10 + 1.5 * 20 / 1024, places=3)
         self.assertLess(max(db), -55)               # la espiga no pasa al perfil
-        self.assertAlmostEqual(len(db) * escaner.PASO_MHZ, 24 + 16, delta=0.1)   # de -8 a +8 MHz de cada extremo
+        self.assertAlmostEqual(len(db) * escaner.PASO_MHZ, 24 + 20, delta=0.1)   # de -10 a +10 MHz de cada extremo
 
     def test_nombre_de_canal_cercano(self):
         self.assertEqual(canales.canal_cercano(5659.5), "R1")

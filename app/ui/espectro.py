@@ -124,7 +124,7 @@ class PanelEspectro(tk.Canvas):
         if self.modo == "banda":
             return self.compuesta.desde, self.compuesta.hasta
         c = self.centro if self.centro is not None else (self.sintonizado or 5800)
-        return c - 8, c + 8
+        return c - 10, c + 10
 
     # --- dibujo estatico --------------------------------------------------
 
