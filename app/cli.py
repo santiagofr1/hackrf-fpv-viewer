@@ -1,0 +1,149 @@
+"""Modo sin ventana: mismas funciones que el visor, para pruebas y uso remoto. No usa tkinter."""
+import sys
+import time
+from pathlib import Path
+
+from PIL import Image
+
+from . import grabador as G
+from .canales import BANDAS
+from .motor import Motor
+
+ESPERA_VIDEO = 10       # segundos para que aparezca video antes de rendirse
+HAY_SENAL = 10          # dB sobre el ruido para marcar un canal con senal (como en la ventana)
+
+
+def _avisar(texto):
+    print(texto, file=sys.stderr)
+
+
+def _esperar(condicion, limite, motor):
+    """Espera hasta que condicion() sea verdadera. Devuelve False si vence o falla el motor."""
+    fin = time.monotonic() + limite
+    while time.monotonic() < fin:
+        if condicion():
+            return True
+        if motor.error:
+            return False
+        time.sleep(0.02)
+    return False
+
+
+def _esperar_video(motor):
+    if not _esperar(lambda: motor.cuadros > 0, ESPERA_VIDEO, motor):
+        _avisar(motor.error or "Sin video: no se recibió ninguna imagen")
+        return False
+    return True
+
+
+def medir(a, cfg, motor):
+    bandas = list(BANDAS) if (a.banda or "").lower() == "todas" else [(a.banda or cfg["banda"]).upper()]
+    if any(b not in BANDAS for b in bandas):
+        _avisar(f"Banda desconocida: {a.banda} (usar R, A, B, E, F o todas)")
+        return 2
+    print(f"{'Canal':<6}{'MHz':>6}{'dB':>8}  Señal")
+    for banda in bandas:
+        motor.niveles.clear()
+        motor.orden("canales", *BANDAS[banda])
+        if not _esperar(lambda: len(motor.niveles) >= len(set(BANDAS[banda])), 30, motor):
+            _avisar(motor.error or "No se pudieron medir los canales")
+            return 1
+        for i, mhz in enumerate(BANDAS[banda], 1):
+            db = motor.niveles[mhz]
+            print(f"{banda}{i:<5}{mhz:>6}{max(db, 0):>8.1f}  {'sí' if db >= HAY_SENAL else '-'}")
+    return 0
+
+
+def calidad(a, cfg, motor):
+    print(f"{'t (s)':>6}{'Enganche %':>12}{'Líneas %':>10}{'SNR (dB)':>10}{'Perdidos':>10}")
+    inicio, visto = time.monotonic(), None
+    while time.monotonic() - inicio < a.cantidad and not motor.error:
+        q = motor.calidad
+        if q is not None and q is not visto:
+            visto = q
+            snr = f"{q[2]:.1f}" if q[2] is not None else "-"
+            print(f"{time.monotonic() - inicio:>6.1f}{q[0]:>12}{q[1]:>10}{snr:>10}{q[3]:>10}")
+        time.sleep(0.02)
+    if motor.error:
+        _avisar(motor.error)
+        return 1
+    return 0
+
+
+def video(a, cfg, motor):
+    if not G.hay_ffmpeg():
+        _avisar(G.FALTA_FFMPEG)
+        return 3
+    if not _esperar_video(motor):
+        return 1
+    g = G.GrabadorVideo(a.salida or cfg["carpeta_grabaciones"] or G.carpeta_por_defecto(), cfg["crf"])
+    motor.al_cuadro.append(g.agregar)
+    try:
+        ruta = g.iniciar(motor.cuadro[0])
+    except OSError as e:
+        _avisar(str(e))
+        return 3
+    time.sleep(a.cantidad)
+    g.detener()
+    g.esperar()
+    if g.error:
+        _avisar(f"Error al grabar: {g.error}")
+        return 1
+    print(f"{ruta}  ({g.escritos} cuadros, {g.descartados} descartados)")
+    return 0
+
+
+def iq(a, cfg, motor):
+    ruta = G.nombre(a.salida or cfg["carpeta_grabaciones"] or G.carpeta_por_defecto(), ".sigmf-data")
+    motor.grabar_iq(str(ruta))
+    if not _esperar(lambda: motor.grabacion[0] != 0, 5, motor):
+        _avisar(motor.error or "El motor no empezó a grabar")
+        return 1
+    if motor.grabacion[0] == 2:
+        _avisar(motor.grabacion[3])
+        return 1
+    time.sleep(a.cantidad)
+    motor.grabar_iq()
+    if not _esperar(lambda: motor.grabacion[0] == 0, 10, motor):
+        _avisar("El motor no terminó de escribir")
+        return 1
+    bytes_, descartados = motor.grabacion[1], motor.grabacion[2]
+    print(f"{ruta}  ({G.tamano_texto(bytes_)}, {bytes_ / 32e6:.1f} s, {descartados} bloques descartados)")
+    return 0
+
+
+def fotos(a, cfg, motor):
+    carpeta = Path(a.salida or Path(__file__).resolve().parent.parent / "capturas")
+    carpeta.mkdir(parents=True, exist_ok=True)
+    cuadros = []
+    motor.al_cuadro.append(lambda c: len(cuadros) < int(a.cantidad) and cuadros.append(c))
+    if not _esperar(lambda: len(cuadros) >= int(a.cantidad), ESPERA_VIDEO + a.cantidad / 25, motor):
+        _avisar(motor.error or "Sin video: no se recibieron cuadros suficientes")
+        return 1
+    base = time.strftime("fpv_%Y%m%d_%H%M%S")
+    for i, (norma, ancho, alto, rgb) in enumerate(cuadros):
+        destino = carpeta / f"{base}_{i + 1:03d}.png"
+        Image.frombuffer("RGB", (ancho, alto), rgb, "raw", "RGB", 0, 1).resize(
+            (960, 720), Image.BILINEAR).save(destino)
+        print(destino)
+    return 0
+
+
+ACCIONES = {"medir": medir, "calidad": calidad, "video": video, "iq": iq, "fotos": fotos}
+
+
+def correr(a, cfg, argumentos):
+    """Arranca el motor, hace la accion pedida y devuelve el codigo de salida."""
+    motor = Motor(argumentos)
+    if cfg["norma"] != "Auto":
+        motor.orden("norma", cfg["norma"].lower())
+    if not cfg["color"]:
+        motor.orden("color", 0)
+    try:
+        if a.sin_ventana in ("video", "fotos") and not _esperar_video(motor):
+            return 1
+        return ACCIONES[a.sin_ventana](a, cfg, motor)
+    except KeyboardInterrupt:
+        return 130
+    finally:
+        motor.cerrar()

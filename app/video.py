@@ -58,8 +58,9 @@ class VistaVideo(tk.Canvas):
 
 
 class BarraEstado(tk.Canvas):
-    """Estado en vivo bajo el video: enganche, norma, fps, nivel, ganancia y avisos."""
-    ALTO = 48
+    """Estado en vivo bajo el video. Fila de arriba: enganche, norma, fps, nivel, ganancia y
+    avisos. Fila de abajo: calidad de la senal y grabaciones en curso."""
+    ALTO = 48 + 34
 
     def __init__(self, padre):
         super().__init__(padre, height=self.ALTO, bg=T.PANEL, bd=0, highlightthickness=0, takefocus=0)
@@ -68,7 +69,9 @@ class BarraEstado(tk.Canvas):
         self.bind("<Configure>", lambda e: self.actualizar(self._datos, forzar=True))
 
     def actualizar(self, datos, forzar=False):
-        """datos = dict(error, aviso, video, norma, fps, nivel, satura, lna, vga)."""
+        """datos = dict(error, aviso, video, norma, fps, nivel, satura, lna, vga,
+        calidad = (enganche campos %, enganche lineas %, SNR dB o None, perdidos) o None,
+        grabando = lista de textos de las grabaciones en curso, grab_error)."""
         if datos is None:
             return
         self._datos = datos
@@ -78,8 +81,9 @@ class BarraEstado(tk.Canvas):
         self._firma = firma
         self.delete("all")
         ancho = self.winfo_width()
-        cy = self.ALTO // 2
+        cy = 24
         self.create_line(0, 0, ancho, 0, fill=T.LINEA)
+        self._calidad(ancho, 48 + 17, datos)
 
         if datos["error"]:
             self.create_image(20, cy, image=T.punto(10, T.MAL))
@@ -108,6 +112,40 @@ class BarraEstado(tk.Canvas):
                 self._par(x - 28, cy, "Nivel", f"{datos['nivel']:.0f}")
         if datos["aviso"]:
             self._t(ancho // 2, cy, datos["aviso"], "texto", T.APAGADO, "center")
+
+    def _calidad(self, ancho, cy, datos):
+        self.create_line(20, cy - 17, ancho - 20, cy - 17, fill=T.LINEA)
+        q = datos["calidad"]
+        con_video = datos["video"] and q is not None and q[0] > 0
+        x = 20
+        x = self._dato(x, cy, "Enganche", f"{q[0]} %" if con_video else "–",
+                       self._color(q[0], 90, 50) if con_video else T.APAGADO)
+        x = self._dato(x + 22, cy, "Líneas", f"{q[1]} %" if con_video else "–",
+                       self._color(q[1], 90, 50) if con_video else T.APAGADO)
+        con_snr = con_video and q[2] is not None
+        x = self._dato(x + 22, cy, "SNR", f"{q[2]:.0f} dB" if con_snr else "–",
+                       self._color(q[2], 20, 12) if con_snr else T.APAGADO)
+        perdidos = q[3] if q else 0
+        x = self._dato(x + 22, cy, "Perdidos", str(perdidos) if q else "–",
+                       T.AVISO if perdidos else T.APAGADO if not q else T.TEXTO)
+        derecha = ancho - 20
+        for texto in reversed(datos["grabando"]):
+            t = self._t(derecha, cy, texto, "numero", T.TEXTO, "e")
+            izq = self.bbox(t)[0]
+            self.create_image(izq - 14, cy, image=T.punto(8, T.MAL))
+            derecha = izq - 36
+        if datos["grab_error"] and not datos["grabando"]:
+            self._t(derecha, cy, datos["grab_error"], "chico", T.MAL, "e")
+
+    @staticmethod
+    def _color(valor, bien, regular):
+        return T.BIEN if valor >= bien else T.AVISO if valor >= regular else T.MAL
+
+    def _dato(self, x, cy, etiqueta, valor, color):
+        """'etiqueta valor' pegado a x; devuelve su borde derecho."""
+        e = self._t(x, cy, etiqueta, "chico", T.APAGADO)
+        v = self._t(self.bbox(e)[2] + 8, cy, valor, "numero", color)
+        return self.bbox(v)[2]
 
     def _t(self, x, y, texto, fuente, color, ancla="w"):
         return self.create_text(x, y, text=texto, font=T.F[fuente], fill=color, anchor=ancla)

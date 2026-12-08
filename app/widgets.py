@@ -117,6 +117,43 @@ class Boton(_Control):
         self._pintar((self.texto, self._sobre, self._apretado), pintar)
 
 
+class BotonGrabar(_Control):
+    """Boton de grabacion: en reposo es un boton comun; grabando se pone rojo y muestra el tiempo."""
+
+    def __init__(self, padre, texto, accion, ancho, alto=40, atajo=""):
+        super().__init__(padre, ancho, alto)
+        self.texto, self.accion, self.atajo = texto, accion, atajo
+        self.grabando = ""          # "" o el tiempo transcurrido
+        self._sobre = False
+        self.bind("<Enter>", lambda e: self._poner_sobre(True))
+        self.bind("<Leave>", lambda e: self._poner_sobre(False))
+        self.bind("<ButtonRelease-1>", lambda e: self.accion())
+        self.dibujar()
+
+    def _poner_sobre(self, sobre):
+        self._sobre = sobre
+        self.dibujar()
+
+    def poner(self, grabando):
+        self.grabando = grabando
+        self.dibujar()
+
+    def dibujar(self):
+        def pintar():
+            if self.grabando:
+                self.create_image(0, 0, anchor="nw", image=T.caja(
+                    self.ancho, self.alto, T.RADIO, "#3a1c20", T.MAL))
+                self.create_image(14, self.alto // 2 - 4, anchor="nw", image=T.punto(8, T.MAL))
+                self._texto(30, self.alto // 2, f"Parar  {self.grabando}", "numero", T.TEXTO)
+            else:
+                self.create_image(0, 0, anchor="nw", image=T.caja(
+                    self.ancho, self.alto, T.RADIO, T.HOVER if self._sobre else T.ELEVADO,
+                    T.TENUE if self._sobre else T.LINEA))
+                self._texto(14, self.alto // 2, self.texto, "texto", T.TEXTO)
+                self._texto(self.ancho - 14, self.alto // 2, self.atajo, "numero_chico", T.TENUE, "e")
+        self._pintar((self.grabando, self._sobre), pintar)
+
+
 class Ajuste(_Control):
     """Fila 'etiqueta  valor  [-] [+]'."""
 
