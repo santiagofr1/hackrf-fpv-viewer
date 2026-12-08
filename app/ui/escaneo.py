@@ -39,9 +39,6 @@ class Escaneo:
         """Escanea toda la banda (unos 0.5 a 1 s). Corta el video mientras dura."""
         if self.escaneando:
             return
-        if self.motor.grabacion[0] == 1:
-            self._avisar("No se puede escanear mientras se graba IQ", 5)
-            return
         if not self.panel_visible:
             self._alternar_panel()
         self.escaneando = True
@@ -62,7 +59,7 @@ class Escaneo:
             if self.motor.barridos != self._barridos_vistos or ahora - self._esc_desde > ESCANEO_MAX:
                 self._terminar_escaneo()
         elif (not self._hay_video and ahora - self._sin_video_desde >= SIN_VIDEO_AUTO
-              and ahora >= self._proximo_auto and self.motor.grabacion[0] != 1):
+              and ahora >= self._proximo_auto):
             self._proximo_auto = ahora + ESCANEO_AUTO
             self._escanear(auto=True)
 

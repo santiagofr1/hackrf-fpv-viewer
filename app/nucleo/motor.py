@@ -42,9 +42,10 @@ def niveles(datos):
 
 
 def calidad(datos):
-    """Mensaje 'Q' -> (enganche de campos %, enganche de lineas %, SNR dB o None, campos perdidos)."""
-    campos, lineas, snr, perdidos = struct.unpack("<BBfI", datos)
-    return campos, lineas, None if math.isnan(snr) else snr, perdidos
+    """Mensaje 'Q' -> (enganche de campos %, enganche de lineas %, SNR dB o None, campos perdidos,
+    reduccion de ruido que se aplica: 0 nada, 1 suave, 2 fuerte)."""
+    campos, lineas, snr, perdidos, ruido = struct.unpack("<BBfIB", datos)
+    return campos, lineas, None if math.isnan(snr) else snr, perdidos, ruido
 
 
 def espectro(datos):

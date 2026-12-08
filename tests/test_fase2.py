@@ -416,10 +416,12 @@ import sys, time
 sys.path.insert(0, {str(ayuda.RAIZ)!r})
 from app.nucleo import ajustes
 from app.nucleo.motor import Motor
+from unittest import mock
 from app.ui.ventana import Ventana
 cfg = ajustes.POR_DEFECTO.copy()
 m = Motor(["-f", "5732", "-a", {str(Path(d) / "pal.bin")!r}])
-v = Ventana(m, cfg, guardar=False)
+with mock.patch("app.nucleo.audio.comando_por_defecto", lambda: ["sh", "-c", "cat > /dev/null"]):
+    v = Ventana(m, cfg, guardar=False)      # el audio no suena de verdad
 ordenes = []
 o = m.orden
 m.orden = lambda *a: (ordenes.append(" ".join(map(str, a))), o(*a))
@@ -428,6 +430,8 @@ def paso():
     v.tk.update()
     assert v.panel_espectro.winfo_ismapped()
     assert m.espectros > 5, m.espectros                 # llegan espectros en vivo
+    assert not hasattr(v.panel_espectro, "_pintar_linea")     # ya no hay curva, solo la cascada
+    assert v.interruptor_espectro.texto == "Cascada"
     v.tk.event_generate("<Key>", keysym="e")            # tecla e: escanear
     v.tk.update()
     assert v.escaneando and "escanear" in ordenes

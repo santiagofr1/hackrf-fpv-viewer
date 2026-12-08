@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Pruebas de la fase 3 con senal sintetica (cuadro completo, reduccion de ruido, audio de la
 subportadora, grabacion con audio): python3 tests/test_fase3.py"""
+import ctypes
 import functools
 import os
 import re
@@ -183,6 +184,93 @@ class ReduccionDeRuido(unittest.TestCase):
         self.assertLess(malas(con), malas(sin))
 
 
+class RuidoAutomatico(unittest.TestCase):
+    """-n 3 (lo que usa la interfaz): el motor elige Nada, Suave o Fuerte segun la SNR medida.
+    Con la senal sintetica: ruido 0.03 da ~35 dB (un dron real limpio da 36-38), 0.1 da ~25 dB y
+    0.25 da ~17 dB."""
+
+    @classmethod
+    def setUpClass(cls):
+        motor.compilar()
+        cls.tmp = tempfile.TemporaryDirectory()
+        so = Path(cls.tmp.name) / "ruido.so"
+        subprocess.run(["gcc", "-O2", "-shared", "-fPIC", "-I", str(motor.CARPETA / "dsp"),
+                        str(motor.CARPETA / "dsp" / "ruido.c"), "-o", str(so), "-lm"], check=True)
+        cls.lib = ctypes.CDLL(str(so))
+        cls.lib.ruido_auto_nivel.argtypes = [ctypes.c_int, ctypes.c_float]
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.tmp.cleanup()
+
+    def nivel(self, actual, snr):
+        return self.lib.ruido_auto_nivel(actual, snr)
+
+    @staticmethod
+    def niveles(iq, *extra):
+        """(SNR, reduccion aplicada) de cada informe de calidad con video."""
+        return [(q[2], q[4]) for q in ayuda.informes_calidad_con(iq, *extra) if q[2] is not None]
+
+    def test_umbrales(self):
+        for actual, snr, esperado in ((0, 40, 0), (0, 29, 0), (0, 27.9, 1), (0, 20, 1), (0, 19.9, 2),
+                                      (1, 31.9, 1), (1, 32, 0), (1, 20, 1), (1, 18.1, 1), (1, 17.9, 2),
+                                      (2, 10, 2), (2, 21.9, 2), (2, 22, 1), (2, 31.9, 1), (2, 32, 0)):
+            self.assertEqual(self.nivel(actual, snr), esperado, f"actual {actual}, {snr} dB")
+
+    def test_la_histeresis_no_deja_oscilar_en_el_borde(self):
+        for borde, actual in ((30, 0), (30, 1), (20, 1), (20, 2)):
+            cambios = 0
+            for snr in (borde - 1.5, borde + 1.5) * 20:      # rebota +-1.5 dB alrededor del borde
+                nuevo = self.nivel(actual, snr)
+                cambios += nuevo != actual
+                actual = nuevo
+            self.assertEqual(cambios, 0, f"borde de {borde} dB")
+
+    def test_una_imagen_limpia_queda_en_nada(self):
+        for ruido in (0.0, 0.03):
+            n = self.niveles(gen("PAL", 1.5, None, ruido), "-n", "3")
+            self.assertGreaterEqual(len(n), 2)
+            self.assertGreaterEqual(min(s for s, _ in n), 30, "no era una senal limpia")
+            self.assertEqual({r for _, r in n}, {0}, f"ruido {ruido}")
+
+    def test_ruido_visible_da_suave_o_fuerte(self):
+        for ruido, esperado in ((0.1, 1), (0.25, 2)):
+            n = self.niveles(gen("PAL", 1.5, None, ruido), "-n", "3")
+            print(f"\n  ruido {ruido}: SNR {n[-1][0]:.1f} dB -> nivel {n[-1][1]}")
+            self.assertEqual({r for _, r in n}, {esperado}, f"ruido {ruido}")
+
+    def test_elegido_a_mano_manda_el_pedido(self):
+        iq = gen("PAL", 1.0, None, 0.0)
+        for pedido in "012":
+            self.assertEqual({r for _, r in self.niveles(iq, "-n", pedido)}, {int(pedido)})
+
+    def test_cambia_de_a_poco(self):
+        # limpio y despues muy ruidoso: va de Nada a Fuerte por pasos, con 2 s entre cambios
+        iq = np.concatenate([gen("PAL", 1.5, None, 0.03)] + [gen("PAL", 1.5, None, 0.25)] * 3)
+        n = [r for _, r in self.niveles(iq, "-n", "3")]
+        self.assertEqual(n[0], 0)
+        self.assertEqual(n[-1], 2)
+        cambios = [i for i in range(1, len(n)) if n[i] != n[i - 1]]
+        for a, b in zip(cambios, cambios[1:]):
+            self.assertGreaterEqual(b - a, 4, f"dos cambios en menos de 2 s: {n}")
+        self.assertGreaterEqual(cambios[0], 3)      # no salta apenas llega el ruido
+
+    def test_en_una_imagen_limpia_no_cambia_nada(self):
+        iq = gen("PAL", 0.5, None, 0.0)
+        a, b = ayuda.cuadros(iq, "-d", "2", "-n", "0"), ayuda.cuadros(iq, "-d", "2", "-n", "3")
+        self.assertEqual(len(a), len(b))
+        self.assertTrue(all((x == y).all() for x, y in zip(a, b)))
+
+    def test_en_una_imagen_ruidosa_baja_el_ruido(self):
+        medir = ReduccionDeRuido.medir
+        sin = medir(frames("PAL", None, CAMPO, 1.0, 0.25, "0"))
+        auto = medir(frames("PAL", None, CAMPO, 1.0, 0.25, "3"))
+        fuerte = medir(frames("PAL", None, CAMPO, 1.0, 0.25, "2"))
+        print(f"\n  ruido 0.25: desvio nada {sin[0]:.1f}, auto {auto[0]:.1f}, fuerte {fuerte[0]:.1f}")
+        self.assertLess(auto[0], 0.6 * sin[0])
+        self.assertGreater(auto[1], sin[1] + 3.5)
+
+
 class Desenfasis(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -250,6 +338,37 @@ class AudioSubportadora(unittest.TestCase):
             self.assertGreater(np.mean(abierto), 0.9)
             # la desviacion de 25 kHz tiene que dar 25/75 de la plena escala
             self.assertAlmostEqual(np.abs(pcm[len(pcm) // 4:]).max() / 32767, 25 / 75, delta=0.07)
+
+    @staticmethod
+    def repetida(mhz, veces, **kw):
+        """Un segundo de senal con audio repetido `veces` veces (generarla entera pesa mucho)."""
+        return np.tile(gen("PAL", 1.0, None, 0.1, (mhz * 1e6, 15, 1000, 25e3)), veces)
+
+    def test_subportadora_automatica_las_encuentra_todas(self):
+        # 6.5 se prueba primero; 6.0 y 5.5 despues de ~1 s sin detectar la anterior
+        for mhz, veces in ((6.5, 2), (6.0, 3), (5.5, 4)):
+            pcm, abierto = ayuda.audio_pcm(self.repetida(mhz, veces), "-U", "auto")
+            hz, relacion = self.pico(pcm[-48000:])
+            self.assertAlmostEqual(hz, 1000, delta=6, msg=f"{mhz} MHz")
+            self.assertGreater(relacion, 30, f"{mhz} MHz")
+            self.assertEqual(sum(abierto[-200:]), 200, f"{mhz} MHz: se perdio la subportadora")
+
+    def test_subportadora_automatica_se_queda_donde_la_detecta(self):
+        pcm, abierto = ayuda.audio_pcm(self.repetida(6.0, 4), "-U", "0")
+        primera = abierto.index(1)
+        self.assertTrue(all(abierto[primera:]), "una vez detectada no se mueve")
+        self.assertLess(primera * 0.002, 1.6)       # a lo sumo el segundo de 6.5 y el squelch
+
+    def test_subportadora_automatica_sin_senal_es_silencio(self):
+        pcm, abierto = ayuda.audio_pcm(np.tile(gen("PAL", 1.0, None, 0.1), 3), "-U", "auto")
+        self.assertGreater(len(pcm), 100000)
+        self.assertEqual(int(np.abs(pcm).max()), 0)
+        self.assertEqual(sum(abierto), 0)
+
+    def test_subportadora_fija_no_busca_otra(self):
+        pcm, abierto = ayuda.audio_pcm(self.repetida(6.0, 3), "-U", "6.5")
+        self.assertEqual(int(np.abs(pcm).max()), 0)
+        self.assertEqual(sum(abierto), 0)
 
     def test_otro_tono(self):
         pcm, _ = ayuda.audio_pcm(self.con_audio(6.5, tono=2500), "-U", "6.5")
@@ -426,24 +545,21 @@ class GrabacionConAudio(unittest.TestCase):
                 self.assertEqual(len((bin_ / "llamadas.txt").read_text().splitlines()), 1)
 
 
-class AjustesNuevos(unittest.TestCase):
-    def test_valores_de_fabrica(self):
-        p = ajustes.POR_DEFECTO
-        self.assertEqual((p["deint"], p["ruido"], p["deenfasis"], p["audio"], p["subportadora"]),
-                         ("Campo", "Nada", False, False, "6.5"))
+class AjustesViejos(unittest.TestCase):
+    """La imagen, el ruido, el audio y el color ya no se eligen: sus ajustes viejos no cuentan."""
 
-    def test_se_guardan_y_se_leen(self):
+    def test_ya_no_hay_ajustes_de_imagen_ni_audio(self):
+        for clave in ("deint", "ruido", "deenfasis", "audio", "subportadora", "color"):
+            self.assertNotIn(clave, ajustes.POR_DEFECTO)
+
+    def test_un_archivo_viejo_carga_sin_problemas(self):
         with tempfile.TemporaryDirectory() as d:
             a = Path(d) / "a.json"
-            ajustes.guardar(dict(ajustes.POR_DEFECTO, deint="Cuadro", ruido="Fuerte", deenfasis=True,
-                                 audio=True, subportadora="5.5"), a)
+            a.write_text('{"deint": "Bob", "ruido": "Fuerte", "audio": true, "subportadora": "5.5",'
+                         ' "deenfasis": true, "color": false, "freq": 5800, "espectro": false}')
             c = ajustes.cargar(a)
-            self.assertEqual((c["deint"], c["ruido"], c["deenfasis"], c["audio"], c["subportadora"]),
-                             ("Cuadro", "Fuerte", True, True, "5.5"))
-            a.write_text('{"deint": "Mitad", "ruido": 3, "subportadora": "7.0", "audio": "si"}')
-            c = ajustes.cargar(a)
-            self.assertEqual((c["deint"], c["ruido"], c["subportadora"], c["audio"]),
-                             ("Campo", "Nada", "6.5", False))
+            self.assertEqual((c["freq"], c["espectro"]), (5800, False))
+            self.assertEqual(c, dict(ajustes.POR_DEFECTO, freq=5800, espectro=False))
 
 
 class SinVentana(unittest.TestCase):
@@ -464,7 +580,8 @@ class SinVentana(unittest.TestCase):
 
     def test_fotos_respeta_el_modo_y_siempre_sale_4_3(self):
         from PIL import Image
-        for modo, extra in (("campo", []), ("bob", ["--deint", "bob"]),
+        for modo, extra in (("por defecto", []), ("campo", ["--deint", "campo", "--ruido", "nada"]),
+                            ("bob", ["--deint", "bob"]),
                             ("cuadro", ["--deint", "cuadro", "--ruido", "fuerte", "--deenfasis"])):
             with tempfile.TemporaryDirectory() as out:
                 r = self.visor("--sin-ventana", "fotos", "-n", "3", "--salida", out, *extra)
@@ -518,43 +635,42 @@ class Interfaz(unittest.TestCase):
             codigo = f"""
 import sys, time
 sys.path.insert(0, {str(ayuda.RAIZ)!r})
+from unittest import mock
 from app.nucleo import ajustes
 from app.nucleo.motor import Motor
 from app.ui.ventana import Ventana
 cfg = ajustes.POR_DEFECTO.copy()
-m = Motor(["-f", "5732", "-a", {str(Path(d) / "a.bin")!r}])
+m = Motor(["-f", "5732", "-a", {str(Path(d) / "a.bin")!r}, "-d", "2", "-n", "3"])
 ordenes = []
 o = m.orden
 m.orden = lambda *a: (ordenes.append(" ".join(map(str, a))), o(*a))
-v = Ventana(m, cfg, guardar=False)
-v.reproductor.comando = ["sh", "-c", "cat > /dev/null"]      # nunca suena nada de verdad
+with mock.patch("app.nucleo.audio.comando_por_defecto", lambda: ["sh", "-c", "cat > /dev/null"]):
+    v = Ventana(m, cfg, guardar=False)      # nunca suena nada de verdad
 def tecla(k):
     v.tk.event_generate("<Key>", keysym=k); v.tk.update()
 def paso():
     v.tk.update()
     ancho, alto = v.tk.winfo_width(), v.tk.winfo_height()
     assert alto >= 820, alto
-    ultimo = v.interruptor_afc
+    ultimo = v.boton_video
     abajo = ultimo.winfo_rooty() + ultimo.winfo_height() - v.tk.winfo_rooty()
     assert abajo <= alto, ("el panel no entra", abajo, alto)
-    assert "deint 0" in ordenes and "ruido 0" in ordenes and "audio 1" not in ordenes
-    tecla("d"); assert v.deint == "Bob" and "deint 1" in ordenes and v.selector_deint.valor == "Bob"
-    tecla("d"); assert v.deint == "Cuadro" and "deint 2" in ordenes
-    tecla("d"); assert v.deint == "Campo" and ordenes[-1] == "deint 0"
-    tecla("n"); assert v.ruido == "Suave" and "ruido 1" in ordenes
-    tecla("n"); tecla("n"); assert v.ruido == "Nada" and ordenes[-1] == "ruido 0"
-    v._cambiar_subportadora("6.0"); assert "subportadora 6.0" in ordenes
-    v._cambiar_subportadora("6.5")
-    tecla("m")
-    assert v.audio and "audio 1" in ordenes and v.reproductor.activo
+    # no quedan controles de imagen, ruido, audio ni color
+    for nombre in ("selector_deint", "selector_ruido", "selector_sub", "interruptor_audio",
+                   "interruptor_deen", "interruptor_color"):
+        assert not hasattr(v, nombre), nombre
+    # el audio esta siempre prendido y busca la subportadora solo
+    assert "audio 1" in ordenes and "subportadora auto" in ordenes, ordenes
+    assert v.reproductor.activo
+    antes = len(ordenes)
+    for k in "cdnm":                    # teclas que ya no hacen nada
+        tecla(k)
+    assert len(ordenes) == antes, ordenes[antes:]
     t0 = time.time()
     while m.audios < 20 and time.time() - t0 < 6: v.tk.update(); time.sleep(0.01)
     assert m.audios >= 20 and m.audio_senal, m.audios
-    v.tk.update()
-    assert v.interruptor_audio.estado is not None
-    tecla("m")
-    assert not v.audio and ordenes[-1] == "audio 0" and not v.reproductor.activo
-    v._alternar_deenfasis(); assert "deenfasis 1" in ordenes
+    # el switch de la cascada
+    assert v.interruptor_espectro.texto == "Cascada", v.interruptor_espectro.texto
     print("ok")
     v.tk.destroy()
 v.tk.after(1500, paso)

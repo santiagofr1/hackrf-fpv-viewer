@@ -35,6 +35,13 @@ class Cascada:
         self.imagen.paste(Image.frombytes("P", (self.ancho, 1), indices), (0, 0))
         self.foto.paste(self.imagen.convert("RGB"))
 
+    def llenar(self, indices):
+        """Pone la misma fila en todo el alto (para mostrar un solo espectro como franja)."""
+        fila = Image.frombytes("P", (self.ancho, 1), indices)
+        for y in range(self.alto):
+            self.imagen.paste(fila, (0, y))
+        self.foto.paste(self.imagen.convert("RGB"))
+
     def vaciar(self):
         self.imagen.paste(0, (0, 0, self.ancho, self.alto))
         self.foto.paste(self.imagen.convert("RGB"))

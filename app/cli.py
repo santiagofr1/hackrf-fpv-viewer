@@ -56,7 +56,7 @@ def medir(a, cfg, motor):
 
 
 def calidad(a, cfg, motor):
-    print(f"{'t (s)':>6}{'Enganche %':>12}{'Líneas %':>10}{'SNR (dB)':>10}{'Perdidos':>10}{'AFC (kHz)':>11}")
+    print(f"{'t (s)':>6}{'Enganche %':>12}{'Líneas %':>10}{'SNR (dB)':>10}{'Perdidos':>10}{'Ruido':>8}{'AFC (kHz)':>11}")
     inicio, visto = time.monotonic(), None
     while time.monotonic() - inicio < a.cantidad and not motor.error:
         q = motor.calidad
@@ -64,7 +64,8 @@ def calidad(a, cfg, motor):
             visto = q
             snr = f"{q[2]:.1f}" if q[2] is not None else "-"
             afc = f"{round(motor.afc[1] / 1000):+d}" if motor.afc[0] else "apagado"
-            print(f"{time.monotonic() - inicio:>6.1f}{q[0]:>12}{q[1]:>10}{snr:>10}{q[3]:>10}{afc:>11}")
+            ruido = ("nada", "suave", "fuerte")[q[4]]
+            print(f"{time.monotonic() - inicio:>6.1f}{q[0]:>12}{q[1]:>10}{snr:>10}{q[3]:>10}{ruido:>8}{afc:>11}")
         time.sleep(0.02)
     if motor.error:
         _avisar(motor.error)
@@ -151,7 +152,7 @@ def audio(a, cfg, motor):
         w.setframerate(48000)
         w.writeframes(datos)
     con = 100 * sum(senal[n0 - 1:]) / max(len(senal[n0 - 1:]), 1)
-    print(f"{destino}  ({len(datos) / 96000:.1f} s, subportadora {cfg['subportadora']} MHz detectada "
+    print(f"{destino}  ({len(datos) / 96000:.1f} s, subportadora {a.subportadora} MHz detectada "
           f"el {con:.0f} % del tiempo)")
     return 0
 
@@ -187,8 +188,6 @@ def correr(a, cfg, argumentos):
     motor = Motor(argumentos)
     if cfg["norma"] != "Auto":
         motor.orden("norma", cfg["norma"].lower())
-    if not cfg["color"]:
-        motor.orden("color", 0)
     try:
         if a.sin_ventana in ("video", "fotos") and not _esperar_video(motor):
             return 1

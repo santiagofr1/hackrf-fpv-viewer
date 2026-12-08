@@ -2,11 +2,11 @@
 """Visor en vivo de video FPV analogico (PAL/NTSC, a color) con un HackRF. Solo recibe.
 
 Teclas: 1-8 canal de la banda | flechas izq/der: sintonia fina 1 MHz
-        arriba/abajo: ganancia | c: color si/no | s: guardar foto
-        e: escanear la banda (corta el video ~1 s) | a: AFC si/no | p: panel de espectro
-        d: imagen Campo / Bob / Cuadro | n: reduccion de ruido Nada / Suave / Fuerte
-        m: audio de la subportadora si/no
-        r: grabar video (mp4, hace falta ffmpeg) | i: grabar IQ (SigMF) | q: salir
+        arriba/abajo: ganancia | s: guardar foto
+        e: escanear la banda (corta el video ~1 s) | a: AFC si/no | p: panel de cascada
+        r: grabar video (mp4, hace falta ffmpeg) | q: salir
+
+La imagen (cuadro completo), el color, la reduccion de ruido y el audio son automaticos.
 
 Sin ventana (para pruebas y uso remoto), con --sin-ventana ACCION:
         medir     mide cada canal de la banda y muestra una tabla
@@ -17,7 +17,7 @@ Sin ventana (para pruebas y uso remoto), con --sin-ventana ACCION:
         audio     guarda -n segundos del audio de la subportadora como WAV
         escanear  escanea toda la banda y muestra las senales de video encontradas
 
-Lo ultimo usado (frecuencia, banda, formato, ganancia, color) se recuerda en
+Lo ultimo usado (frecuencia, banda, formato, ganancia, AFC, cascada) se recuerda en
 ~/.config/hackrf-fpv-viewer/ajustes.json; las opciones de la linea de comandos mandan.
 """
 import argparse
@@ -25,6 +25,9 @@ import sys
 
 from app.nucleo import ajustes
 from app.nucleo.motor import Motor
+
+DEINT = ("campo", "bob", "cuadro")      # el indice es el modo del motor (motor/dsp/cuadro.h)
+RUIDOS = ("nada", "suave", "fuerte", "auto")
 
 
 def leer_argumentos(argv=None):
@@ -34,16 +37,21 @@ def leer_argumentos(argv=None):
     ap.add_argument("-l", "--lna", type=int, help="0-40, de a 8")
     ap.add_argument("-g", "--vga", type=int, help="0-62, de a 2")
     ap.add_argument("--norma", choices=("auto", "pal", "ntsc"), help="formato de video")
-    ap.add_argument("--sin-color", action="store_true", help="imagen en blanco y negro")
+    ap.add_argument("--sin-color", action="store_true", help="imagen en blanco y negro (para pruebas)")
     ap.add_argument("--sin-afc", action="store_true", help="no corregir el corrimiento de frecuencia")
     ap.add_argument("--archivo", help="reproducir una captura IQ (.bin, .sigmf-data o "
                                       ".sigmf-meta, 16 MS/s) en vez del HackRF")
-    ap.add_argument("--deint", choices=("campo", "bob", "cuadro"),
-                    help="imagen: campo (menor latencia), bob o cuadro completo (tejido con movimiento)")
-    ap.add_argument("--ruido", choices=("nada", "suave", "fuerte"), help="reduccion de ruido temporal")
-    ap.add_argument("--deenfasis", action="store_true", help="desenfasis de video (VTX con preenfasis)")
-    ap.add_argument("--audio", action="store_true", help="prender el audio de la subportadora")
-    ap.add_argument("--subportadora", choices=("6.5", "6.0", "5.5"), help="MHz sobre la portadora de video")
+    ap.add_argument("--deint", choices=DEINT, default="cuadro",
+                    help="para pruebas. imagen: campo (menor latencia), bob o cuadro completo "
+                         "(tejido con movimiento; default)")
+    ap.add_argument("--ruido", choices=RUIDOS, default="auto",
+                    help="para pruebas. reduccion de ruido temporal: nada, suave, fuerte o auto "
+                         "(la elige el motor segun la SNR; default)")
+    ap.add_argument("--deenfasis", action="store_true",
+                    help="para pruebas. desenfasis de video (VTX con preenfasis)")
+    ap.add_argument("--audio", action="store_true", help="(sin efecto: el audio ya esta siempre prendido)")
+    ap.add_argument("--subportadora", choices=("auto", "6.5", "6.0", "5.5"), default="auto",
+                    help="MHz sobre la portadora de video; auto prueba las tres (default)")
     ap.add_argument("--invertir", action="store_true", help="si no engancha nunca, probar esto")
     ap.add_argument("--sin-ajustes", action="store_true",
                     help="no leer ni guardar los ajustes recordados")
@@ -68,20 +76,28 @@ def resolver_ajustes(a):
     if a.freq is not None:
         from app.nucleo.canales import banda_de
         cfg["banda"] = banda_de(a.freq)
-    for clave, valor in (("deint", a.deint), ("ruido", a.ruido)):
-        if valor is not None:
-            cfg[clave] = valor.capitalize()
-    if a.subportadora:
-        cfg["subportadora"] = a.subportadora
-    if a.deenfasis:
-        cfg["deenfasis"] = True
-    if a.audio:
-        cfg["audio"] = True
-    if a.sin_color:
-        cfg["color"] = False
     if a.sin_afc:
         cfg["afc"] = False
     return cfg
+
+
+def argumentos_motor(a, cfg, archivo=None):
+    """Linea de comandos del motor para estos ajustes y opciones."""
+    argumentos = ["-f", str(cfg["freq"]), "-l", str(cfg["lna"]), "-g", str(cfg["vga"])]
+    if archivo:
+        argumentos += ["-a", str(archivo)]
+    if a.invertir:
+        argumentos.append("-i")
+    if cfg["afc"]:
+        argumentos.append("-A")
+    argumentos += ["-d", str(DEINT.index(a.deint)), "-n", str(RUIDOS.index(a.ruido))]
+    if a.deenfasis:
+        argumentos.append("-e")
+    if a.sin_color:
+        argumentos.append("-C")
+    if a.sin_ventana == "audio":        # en la ventana el audio lo prende ella
+        argumentos += ["-U", "0" if a.subportadora == "auto" else a.subportadora]
+    return argumentos
 
 
 def main(argv=None):
@@ -99,18 +115,7 @@ def main(argv=None):
             from app.nucleo.canales import banda_de
             cfg["freq"], cfg["banda"] = mhz, banda_de(mhz)
 
-    argumentos = ["-f", str(cfg["freq"]), "-l", str(cfg["lna"]), "-g", str(cfg["vga"])]
-    if archivo:
-        argumentos += ["-a", str(archivo)]
-    if a.invertir:
-        argumentos.append("-i")
-    if cfg["afc"]:
-        argumentos.append("-A")
-    argumentos += ["-d", str(ajustes.DEINT.index(cfg["deint"])), "-n", str(ajustes.RUIDOS.index(cfg["ruido"]))]
-    if cfg["deenfasis"]:
-        argumentos.append("-e")
-    if a.sin_ventana == "audio":
-        argumentos += ["-U", cfg["subportadora"]]
+    argumentos = argumentos_motor(a, cfg, archivo)
 
     if a.sin_ventana:                   # este camino no importa tkinter
         from app import cli
@@ -120,7 +125,8 @@ def main(argv=None):
     motor = Motor(argumentos)
     guardar = not a.sin_ajustes
     try:
-        Ventana(motor, cfg, con_archivo=bool(archivo), guardar=guardar).correr()
+        Ventana(motor, cfg, con_archivo=bool(archivo), guardar=guardar,
+                subportadora=a.subportadora).correr()
     except KeyboardInterrupt:
         pass
     finally:

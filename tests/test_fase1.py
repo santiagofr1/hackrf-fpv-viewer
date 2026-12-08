@@ -43,7 +43,7 @@ class Calidad(unittest.TestCase):
         for norma in ("PAL", "NTSC"):
             q = ayuda.informes_calidad(senal(norma, 1.2))
             self.assertGreaterEqual(len(q), 2)
-            campos, lineas, snr, perdidos = q[-1]
+            campos, lineas, snr, perdidos, _ = q[-1]
             self.assertGreaterEqual(campos, 90, norma)
             self.assertGreaterEqual(lineas, 90, norma)
             self.assertGreater(snr, 30, norma)
@@ -67,11 +67,11 @@ class Calidad(unittest.TestCase):
         for sigma in (5, 20, 60):
             q = ayuda.informes_calidad(ruido(sigma))
             self.assertTrue(q, "tiene que informar igual sin video")
-            for campos, lineas, snr, perdidos in q:
+            for campos, lineas, snr, perdidos, _ in q:
                 self.assertEqual((campos, lineas, snr), (0, 0, None), f"sigma {sigma}")
 
     def test_silencio_no_engancha(self):
-        for campos, lineas, snr, _ in ayuda.informes_calidad(np.zeros(32_000_000, np.int8)):
+        for campos, lineas, snr, *_ in ayuda.informes_calidad(np.zeros(32_000_000, np.int8)):
             self.assertEqual((campos, lineas, snr), (0, 0, None))
 
     def test_video_entre_ruido(self):
@@ -203,7 +203,7 @@ class Ajustes(unittest.TestCase):
 
     def test_guardar_y_cargar(self):
         a = dict(ajustes.POR_DEFECTO, freq=5800, banda="F", norma="NTSC", lna=16, vga=40,
-                 color=False, crf=25, carpeta_grabaciones="/tmp/x")
+                 crf=25, carpeta_grabaciones="/tmp/x")
         ajustes.guardar(a, self.archivo)
         self.assertEqual(ajustes.cargar(self.archivo), a)
         self.assertEqual(json.loads(self.archivo.read_text())["freq"], 5800)
@@ -252,11 +252,44 @@ class Ajustes(unittest.TestCase):
                 solo = visor.resolver_ajustes(visor.leer_argumentos([]))
                 self.assertEqual((solo["freq"], solo["vga"], solo["norma"]), (5800, 40, "PAL"))
                 pisado = visor.resolver_ajustes(visor.leer_argumentos(
-                    ["-f", "5732", "-g", "10", "--norma", "auto", "--sin-color"]))
+                    ["-f", "5732", "-g", "10", "--norma", "auto"]))
                 self.assertEqual((pisado["freq"], pisado["banda"], pisado["vga"],
-                                  pisado["norma"], pisado["color"]), (5732, "R", 10, "Auto", False))
+                                  pisado["norma"]), (5732, "R", 10, "Auto"))
                 limpio = visor.resolver_ajustes(visor.leer_argumentos(["--sin-ajustes"]))
                 self.assertEqual(limpio, ajustes.POR_DEFECTO)
+
+    def test_los_ajustes_viejos_se_ignoran_y_se_borran(self):
+        viejos = {"deint": "Bob", "ruido": "Fuerte", "audio": True, "subportadora": "5.5",
+                  "deenfasis": True, "color": False, "vga": 30}
+        self.archivo.parent.mkdir()
+        self.archivo.write_text(json.dumps(viejos))
+        c = ajustes.cargar(self.archivo)
+        self.assertEqual(c, dict(ajustes.POR_DEFECTO, vga=30))
+        for clave in viejos.keys() - {"vga"}:
+            self.assertNotIn(clave, c)
+        ajustes.guardar(c, self.archivo)
+        self.assertEqual(set(json.loads(self.archivo.read_text())), set(ajustes.POR_DEFECTO))
+
+    def test_argumentos_del_motor(self):
+        sys.path.insert(0, str(ayuda.RAIZ))
+        import visor
+        cfg = ajustes.POR_DEFECTO
+
+        def armar(*args):
+            return visor.argumentos_motor(visor.leer_argumentos(list(args)), cfg)
+        base = armar()                      # cuadro completo y ruido automatico, sin pedir nada
+        self.assertEqual(base[base.index("-d") + 1], "2")
+        self.assertEqual(base[base.index("-n") + 1], "3")
+        for opcion in ("-C", "-e", "-U"):
+            self.assertNotIn(opcion, base)
+        pedido = armar("--deint", "bob", "--ruido", "fuerte", "--deenfasis", "--sin-color")
+        self.assertEqual((pedido[pedido.index("-d") + 1], pedido[pedido.index("-n") + 1]), ("1", "2"))
+        self.assertIn("-e", pedido)
+        self.assertIn("-C", pedido)
+        auto = armar("--sin-ventana", "audio")
+        self.assertEqual(auto[auto.index("-U") + 1], "0")
+        fija = armar("--sin-ventana", "audio", "--subportadora", "6.0")
+        self.assertEqual(fija[fija.index("-U") + 1], "6.0")
 
 
 class VideoDVR(unittest.TestCase):
