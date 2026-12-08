@@ -150,7 +150,7 @@ class BotonGrabar(_Control):
                 self.create_image(0, 0, anchor="nw", image=T.caja(
                     self.ancho, self.alto, T.RADIO, "#3a1c20", T.MAL))
                 self.create_image(14, self.alto // 2 - 4, anchor="nw", image=T.punto(8, T.MAL))
-                self._texto(30, self.alto // 2, f"Parar  {self.grabando}", "numero", T.TEXTO)
+                self._texto(30, self.alto // 2, f"Stop  {self.grabando}", "numero", T.TEXTO)
             else:
                 self.create_image(0, 0, anchor="nw", image=T.caja(
                     self.ancho, self.alto, T.RADIO, T.HOVER if self._sobre else T.ELEVADO,
@@ -303,7 +303,7 @@ class Frecuencia(_Control):
 
     def poner(self, mhz, canal):
         def pintar():
-            self._texto(0, 12, "Sintonizado", "etiqueta", T.APAGADO)
+            self._texto(0, 12, "Tuned", "etiqueta", T.APAGADO)
             if canal:
                 self.create_image(self.ancho - 54, 0, anchor="nw",
                                   image=T.caja(54, 24, 12, T.ACENTO_FONDO, T.ACENTO))

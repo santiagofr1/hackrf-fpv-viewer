@@ -557,10 +557,9 @@ class AjustesViejos(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             a = Path(d) / "a.json"
             a.write_text('{"deint": "Bob", "ruido": "Fuerte", "audio": true, "subportadora": "5.5",'
-                         ' "deenfasis": true, "color": false, "freq": 5800, "espectro": false}')
+                         ' "deenfasis": true, "color": false, "freq": 5800, "espectro": false, "afc": false}')
             c = ajustes.cargar(a)
-            self.assertEqual((c["freq"], c["espectro"]), (5800, False))
-            self.assertEqual(c, dict(ajustes.POR_DEFECTO, freq=5800, espectro=False))
+            self.assertEqual(c, dict(ajustes.POR_DEFECTO, freq=5800))
 
 
 class SinVentana(unittest.TestCase):
@@ -652,7 +651,7 @@ def tecla(k):
 def paso():
     v.tk.update()
     ancho, alto = v.tk.winfo_width(), v.tk.winfo_height()
-    assert alto >= 820, alto
+    assert alto >= 680, alto
     ultimo = v.boton_video
     abajo = ultimo.winfo_rooty() + ultimo.winfo_height() - v.tk.winfo_rooty()
     assert abajo <= alto, ("el panel no entra", abajo, alto)
@@ -670,8 +669,8 @@ def paso():
     t0 = time.time()
     while m.audios < 20 and time.time() - t0 < 6: v.tk.update(); time.sleep(0.01)
     assert m.audios >= 20 and m.audio_senal, m.audios
-    # el switch de la cascada
-    assert v.interruptor_espectro.texto == "Cascada", v.interruptor_espectro.texto
+    assert v.tk.title() == "FPV Viewer", v.tk.title()
+    assert v.panel_espectro.winfo_height() >= 170, v.panel_espectro.winfo_height()
     print("ok")
     v.tk.destroy()
 v.tk.after(1500, paso)

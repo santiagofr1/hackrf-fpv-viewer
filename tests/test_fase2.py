@@ -375,13 +375,13 @@ class SinVentanaYAjustes(unittest.TestCase):
     def test_escanear_sin_ventana(self):
         r = self.visor("ruido.bin", "--sin-ventana", "escanear")
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertIn("No se encontró ninguna señal", r.stdout)
+        self.assertIn("No video signal found", r.stdout)
 
     def test_escanear_lista_con_encabezado(self):
         r = self.visor("pal.bin", "--sin-ventana", "escanear")
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertTrue(r.stdout.startswith("#"))
-        self.assertIn("Canal", r.stdout.splitlines()[0])
+        self.assertIn("Channel", r.stdout.splitlines()[0])
 
     def test_calidad_muestra_el_afc(self):
         r = self.visor("pal.bin", "--sin-ventana", "calidad", "-n", "2.5")
@@ -389,19 +389,17 @@ class SinVentanaYAjustes(unittest.TestCase):
         self.assertIn("AFC", r.stdout.splitlines()[0])
         self.assertRegex(r.stdout.splitlines()[-1], r"-1[12]\d\d\s*$")     # ~ -1200 kHz
         r = self.visor("pal.bin", "--sin-ventana", "calidad", "-n", "1.5", "--sin-afc")
-        self.assertTrue(r.stdout.splitlines()[-1].rstrip().endswith("apagado"))
+        self.assertTrue(r.stdout.splitlines()[-1].rstrip().endswith("off"))
 
     def test_ajustes_nuevos(self):
-        self.assertIs(ajustes.POR_DEFECTO["afc"], True)
-        self.assertIs(ajustes.POR_DEFECTO["espectro"], True)
+        for clave in ("afc", "espectro"):           # el AFC y la cascada son automaticos
+            self.assertNotIn(clave, ajustes.POR_DEFECTO)
         with tempfile.TemporaryDirectory() as d:
             a = Path(d) / "a.json"
-            ajustes.guardar(dict(ajustes.POR_DEFECTO, afc=False, espectro=False), a)
-            leidos = ajustes.cargar(a)
-            self.assertIs(leidos["afc"], False)
-            self.assertIs(leidos["espectro"], False)
-            a.write_text('{"afc": "si", "espectro": 3}')
-            self.assertEqual(ajustes.cargar(a)["afc"], True)        # valor malo: el de fabrica
+            a.write_text('{"afc": false, "espectro": false, "freq": 5800}')     # archivo viejo
+            self.assertEqual(ajustes.cargar(a), dict(ajustes.POR_DEFECTO, freq=5800))
+            ajustes.guardar(dict(ajustes.POR_DEFECTO, afc=False), a)
+            self.assertNotIn("afc", a.read_text())
 
 
 @unittest.skipUnless(shutil.which("xvfb-run"), "hace falta xvfb-run")
@@ -428,26 +426,22 @@ m.orden = lambda *a: (ordenes.append(" ".join(map(str, a))), o(*a))
 log = []
 def paso():
     v.tk.update()
-    assert v.panel_espectro.winfo_ismapped()
+    assert v.panel_espectro.winfo_ismapped()            # la cascada siempre esta
     assert m.espectros > 5, m.espectros                 # llegan espectros en vivo
-    assert not hasattr(v.panel_espectro, "_pintar_linea")     # ya no hay curva, solo la cascada
-    assert v.interruptor_espectro.texto == "Cascada"
-    v.tk.event_generate("<Key>", keysym="e")            # tecla e: escanear
-    v.tk.update()
+    antes = len(ordenes)
+    for k in "epa":                                     # ya no hay escanear manual, cascada ni AFC
+        v.tk.event_generate("<Key>", keysym=k); v.tk.update()
+    assert len(ordenes) == antes and not v.escaneando and v.panel_espectro.winfo_ismapped()
+    assert not hasattr(v, "interruptor_afc") and not hasattr(v, "interruptor_espectro")
+    v._escanear()                                       # lo mismo que hace solo cuando no hay video
     assert v.escaneando and "escanear" in ordenes
     t0 = time.time()
     while v.escaneando and time.time() - t0 < 8:
         v.tk.update(); time.sleep(0.01)
     assert not v.escaneando, "el escaneo no termino"
-    assert v.panel_espectro.modo == "banda" and v.panel_espectro.perfil
-    v._tocar_senal(5800.4)                              # elegir una senal de la lista
+    assert v.panel_espectro.perfil and v.panel_espectro.modo == "vivo"   # no cambia de vista solo
+    v._tocar_senal(5800.4)                              # elegir una senal marcada
     assert v.mhz == 5800 and "frec 5800" in ordenes, (v.mhz, ordenes)
-    v.tk.event_generate("<Key>", keysym="p")            # ocultar el panel
-    v.tk.update()
-    assert not v.panel_espectro.winfo_ismapped() and "espectro 0" in ordenes
-    v.tk.event_generate("<Key>", keysym="a")            # AFC apagado
-    v.tk.update()
-    assert not v.afc and "afc 0" in ordenes
     print("ok")
     v.tk.destroy()
 v.tk.after(1500, paso)

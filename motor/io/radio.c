@@ -64,7 +64,7 @@ int radio_abrir(const char *archivo, int rapido, double mhz, int lna, int vga)
     sin_esperas = rapido;
     if (archivo) {
         if (!(fuente = fopen(archivo, "rb"))) {
-            snprintf(error, sizeof error, "no se puede abrir %s", archivo);
+            snprintf(error, sizeof error, "cannot open %s", archivo);
             return 0;
         }
         if (!sin_esperas)
@@ -144,7 +144,7 @@ int radio_leer(uint8_t *destino, size_t n, uint64_t *pos)
     }
     pthread_mutex_unlock(&candado);
     if (!hay && placa && hackrf_is_streaming(placa) != HACKRF_TRUE) {
-        snprintf(error, sizeof error, "el HackRF dejo de entregar datos");
+        snprintf(error, sizeof error, "the HackRF stopped delivering data");
         return -1;
     }
     return hay;

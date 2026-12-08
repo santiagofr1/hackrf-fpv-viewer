@@ -58,9 +58,9 @@ class VistaVideo(tk.Canvas):
 
 
 class BarraEstado(tk.Canvas):
-    """Estado en vivo bajo el video. Fila de arriba: enganche, norma, fps, nivel, ganancia y
+    """Estado en vivo bajo la cascada. Fila de arriba: enganche, norma, fps, nivel, ganancia y
     avisos. Fila de abajo: calidad de la senal y grabaciones en curso."""
-    ALTO = 48 + 34
+    ALTO = 48 + 40
 
     def __init__(self, padre):
         super().__init__(padre, height=self.ALTO, bg=T.PANEL, bd=0, highlightthickness=0, takefocus=0)
@@ -84,7 +84,7 @@ class BarraEstado(tk.Canvas):
         ancho = self.winfo_width()
         cy = 24
         self.create_line(0, 0, ancho, 0, fill=T.LINEA)
-        self._calidad(ancho, 48 + 17, datos)
+        self._calidad(ancho, 48 + 20, datos)
 
         if datos["error"]:
             self.create_image(20, cy, image=T.punto(10, T.MAL))
@@ -95,7 +95,7 @@ class BarraEstado(tk.Canvas):
         if datos["video"]:
             color, texto = T.BIEN, f"{datos['norma']}  {datos['fps']} fps"
         else:
-            color, texto = T.MAL, "Sin video"
+            color, texto = T.MAL, "No video"
         self.create_image(20, cy, image=T.punto(10, color))
         self._t(38, cy, texto, "texto_neg", T.TEXTO)
 
@@ -108,9 +108,9 @@ class BarraEstado(tk.Canvas):
                 w = 190
                 self.create_image(x - 28 - w, cy - 13, anchor="nw",
                                   image=T.caja(w, 26, 13, "#3a1c20", T.MAL))
-                self._t(x - 28 - w // 2, cy, "SATURA, bajar ganancia", "etiqueta", T.MAL, "center")
+                self._t(x - 28 - w // 2, cy, "CLIPPING, lower the gain", "etiqueta", T.MAL, "center")
             else:
-                self._par(x - 28, cy, "Nivel", f"{datos['nivel']:.0f}")
+                self._par(x - 28, cy, "Level", f"{datos['nivel']:.0f}")
         if datos["aviso"]:
             self._t(ancho // 2, cy, datos["aviso"], "texto", T.APAGADO, "center")
 
@@ -119,18 +119,18 @@ class BarraEstado(tk.Canvas):
         q = datos["calidad"]
         con_video = datos["video"] and q is not None and q[0] > 0
         x = 20
-        x = self._dato(x, cy, "Enganche", f"{q[0]} %" if con_video else "–",
+        x = self._dato(x, cy, "Lock", f"{q[0]} %" if con_video else "–",
                        self._color(q[0], 90, 50) if con_video else T.APAGADO)
-        x = self._dato(x + 22, cy, "Líneas", f"{q[1]} %" if con_video else "–",
+        x = self._dato(x + 22, cy, "Lines", f"{q[1]} %" if con_video else "–",
                        self._color(q[1], 90, 50) if con_video else T.APAGADO)
         con_snr = con_video and q[2] is not None
         x = self._dato(x + 22, cy, "SNR", f"{q[2]:.0f} dB" if con_snr else "–",
                        self._color(q[2], 20, 12) if con_snr else T.APAGADO)
         perdidos = q[3] if q else 0
-        x = self._dato(x + 22, cy, "Perdidos", str(perdidos) if q else "–",
+        x = self._dato(x + 22, cy, "Dropped", str(perdidos) if q else "–",
                        T.AVISO if perdidos else T.APAGADO if not q else T.TEXTO)
         activo, khz = datos["afc"]
-        x = self._dato(x + 22, cy, "AFC", f"{khz:+d} kHz" if activo else "apagado",
+        x = self._dato(x + 22, cy, "AFC", f"{khz:+d} kHz" if activo else "off",
                        T.APAGADO if not activo else T.AVISO if abs(khz) >= 1800 else T.TEXTO)
         derecha = ancho - 20
         for texto in reversed(datos["grabando"]):

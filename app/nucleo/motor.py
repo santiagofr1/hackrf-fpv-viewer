@@ -14,7 +14,7 @@ NORMAS = ("NTSC", "PAL")
 def compilar():
     r = subprocess.run(["make", "-s", "-C", str(CARPETA)], capture_output=True, text=True)
     if r.returncode:
-        raise SystemExit("No se pudo compilar el motor:\n" + r.stderr)
+        raise SystemExit("Could not build the engine:\n" + r.stderr)
 
 
 def leer_mensajes(flujo):
@@ -122,7 +122,7 @@ class Motor:
                     f(self.audio_senal, datos[1:])
             elif tipo == b"X":
                 self.error = datos.decode(errors="replace")
-        self.error = self.error or "el motor se cerro"
+        self.error = self.error or "the engine stopped"
 
     def _espectro(self, e):
         modo, centro, indice, total, bins = e

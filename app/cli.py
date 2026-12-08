@@ -32,7 +32,7 @@ def _esperar(condicion, limite, motor):
 
 def _esperar_video(motor):
     if not _esperar(lambda: motor.cuadros > 0, ESPERA_VIDEO, motor):
-        _avisar(motor.error or "Sin video: no se recibió ninguna imagen")
+        _avisar(motor.error or "No video: no picture received")
         return False
     return True
 
@@ -40,31 +40,31 @@ def _esperar_video(motor):
 def medir(a, cfg, motor):
     bandas = list(BANDAS) if (a.banda or "").lower() == "todas" else [(a.banda or cfg["banda"]).upper()]
     if any(b not in BANDAS for b in bandas):
-        _avisar(f"Banda desconocida: {a.banda} (usar R, A, B, E, F o todas)")
+        _avisar(f"Unknown band: {a.banda} (use R, A, B, E, F or todas)")
         return 2
-    print(f"{'Canal':<6}{'MHz':>6}{'dB':>8}  Señal")
+    print(f"{'Channel':<8}{'MHz':>6}{'dB':>8}  Signal")
     for banda in bandas:
         motor.niveles.clear()
         motor.orden("canales", *BANDAS[banda])
         if not _esperar(lambda: len(motor.niveles) >= len(set(BANDAS[banda])), 30, motor):
-            _avisar(motor.error or "No se pudieron medir los canales")
+            _avisar(motor.error or "Could not measure the channels")
             return 1
         for i, mhz in enumerate(BANDAS[banda], 1):
             db = motor.niveles[mhz]
-            print(f"{banda}{i:<5}{mhz:>6}{max(db, 0):>8.1f}  {'sí' if db >= HAY_SENAL else '-'}")
+            print(f"{banda + str(i):<8}{mhz:>6}{max(db, 0):>8.1f}  {'yes' if db >= HAY_SENAL else '-'}")
     return 0
 
 
 def calidad(a, cfg, motor):
-    print(f"{'t (s)':>6}{'Enganche %':>12}{'Líneas %':>10}{'SNR (dB)':>10}{'Perdidos':>10}{'Ruido':>8}{'AFC (kHz)':>11}")
+    print(f"{'t (s)':>6}{'Lock %':>12}{'Lines %':>10}{'SNR (dB)':>10}{'Dropped':>10}{'Noise':>8}{'AFC (kHz)':>11}")
     inicio, visto = time.monotonic(), None
     while time.monotonic() - inicio < a.cantidad and not motor.error:
         q = motor.calidad
         if q is not None and q is not visto:
             visto = q
             snr = f"{q[2]:.1f}" if q[2] is not None else "-"
-            afc = f"{round(motor.afc[1] / 1000):+d}" if motor.afc[0] else "apagado"
-            ruido = ("nada", "suave", "fuerte")[q[4]]
+            afc = f"{round(motor.afc[1] / 1000):+d}" if motor.afc[0] else "off"
+            ruido = ("none", "light", "strong")[q[4]]
             print(f"{time.monotonic() - inicio:>6.1f}{q[0]:>12}{q[1]:>10}{snr:>10}{q[3]:>10}{ruido:>8}{afc:>11}")
         time.sleep(0.02)
     if motor.error:
@@ -90,9 +90,9 @@ def video(a, cfg, motor):
     g.detener()
     g.esperar()
     if g.error:
-        _avisar(f"Error al grabar: {g.error}")
+        _avisar(f"Recording error: {g.error}")
         return 1
-    print(f"{ruta}  ({g.escritos} cuadros, {g.descartados} descartados)")
+    print(f"{ruta}  ({g.escritos} frames, {g.descartados} dropped)")
     return 0
 
 
@@ -100,7 +100,7 @@ def iq(a, cfg, motor):
     ruta = G.nombre(a.salida or cfg["carpeta_grabaciones"] or G.carpeta_por_defecto(), ".sigmf-data")
     motor.grabar_iq(str(ruta))
     if not _esperar(lambda: motor.grabacion[0] != 0, 5, motor):
-        _avisar(motor.error or "El motor no empezó a grabar")
+        _avisar(motor.error or "The engine did not start recording")
         return 1
     if motor.grabacion[0] == 2:
         _avisar(motor.grabacion[3])
@@ -108,10 +108,10 @@ def iq(a, cfg, motor):
     time.sleep(a.cantidad)
     motor.grabar_iq()
     if not _esperar(lambda: motor.grabacion[0] == 0, 10, motor):
-        _avisar("El motor no terminó de escribir")
+        _avisar("The engine did not finish writing")
         return 1
     bytes_, descartados = motor.grabacion[1], motor.grabacion[2]
-    print(f"{ruta}  ({G.tamano_texto(bytes_)}, {bytes_ / 32e6:.1f} s, {descartados} bloques descartados)")
+    print(f"{ruta}  ({G.tamano_texto(bytes_)}, {bytes_ / 32e6:.1f} s, {descartados} blocks dropped)")
     return 0
 
 
@@ -121,7 +121,7 @@ def fotos(a, cfg, motor):
     cuadros = []
     motor.al_cuadro.append(lambda c: len(cuadros) < int(a.cantidad) and cuadros.append(c))
     if not _esperar(lambda: len(cuadros) >= int(a.cantidad), ESPERA_VIDEO + a.cantidad / 25, motor):
-        _avisar(motor.error or "Sin video: no se recibieron cuadros suficientes")
+        _avisar(motor.error or "No video: not enough frames received")
         return 1
     base = time.strftime("fpv_%Y%m%d_%H%M%S")
     for i, (norma, ancho, alto, rgb) in enumerate(cuadros):
@@ -138,7 +138,7 @@ def audio(a, cfg, motor):
     trozos, senal = [], []
     motor.al_audio.append(lambda s, pcm: (trozos.append(pcm), senal.append(s)))
     if not _esperar(lambda: len(trozos) > 0, ESPERA_VIDEO, motor):
-        _avisar(motor.error or "Sin audio: el motor no mandó nada")
+        _avisar(motor.error or "No audio: the engine sent nothing")
         return 1
     n0 = len(trozos)
     _esperar(lambda: False, a.cantidad, motor)
@@ -152,30 +152,30 @@ def audio(a, cfg, motor):
         w.setframerate(48000)
         w.writeframes(datos)
     con = 100 * sum(senal[n0 - 1:]) / max(len(senal[n0 - 1:]), 1)
-    print(f"{destino}  ({len(datos) / 96000:.1f} s, subportadora {a.subportadora} MHz detectada "
-          f"el {con:.0f} % del tiempo)")
+    print(f"{destino}  ({len(datos) / 96000:.1f} s, subcarrier {a.subportadora} MHz detected "
+          f"{con:.0f} % of the time)")
     return 0
 
 
 def escanear(a, cfg, motor):
     """Escanea la banda una vez y lista las senales de video encontradas."""
     if not _esperar(lambda: motor.cuadros > 0 or motor.calidad is not None, ESPERA_VIDEO, motor):
-        _avisar(motor.error or "El motor no responde")
+        _avisar(motor.error or "The engine does not respond")
         return 1
     antes = motor.barridos
     motor.escanear()
     if not _esperar(lambda: motor.barridos > antes, 15, motor):
-        _avisar(motor.error or "El escaneo no terminó")
+        _avisar(motor.error or "The scan did not finish")
         return 1
     if motor.barrido_listo is None:
-        _avisar("El escaneo se cortó o no se pudo hacer (¿se está grabando IQ?)")
+        _avisar("The scan was cut short or could not run (is IQ being recorded?)")
         return 1
     _, senales = detector.analizar(motor.barrido_listo)
-    print(f"{'#':<3}{'MHz':>8}{'dB s/ruido':>12}{'Ancho MHz':>11}  Canal")
+    print(f"{'#':<3}{'MHz':>8}{'dB over noise':>15}{'Width MHz':>11}  Channel")
     for i, s in enumerate(senales, 1):
-        print(f"{i:<3}{s.mhz:>8.1f}{s.db:>12.1f}{s.ancho:>11.1f}  {s.canal or '-'}")
+        print(f"{i:<3}{s.mhz:>8.1f}{s.db:>15.1f}{s.ancho:>11.1f}  {s.canal or '-'}")
     if not senales:
-        print("No se encontró ninguna señal de video")
+        print("No video signal found")
     return 0
 
 

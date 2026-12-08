@@ -178,7 +178,7 @@ class GrabacionIQ(unittest.TestCase):
         try:
             m.grabar_iq(str(self.dir / "no_existe" / "x.sigmf-data"))
             self._esperar(lambda: m.grabacion[0] == 2)
-            self.assertIn("no se puede crear", m.grabacion[3])
+            self.assertIn("cannot create", m.grabacion[3])
         finally:
             m.cerrar()
 
@@ -387,7 +387,7 @@ class SinVentana(unittest.TestCase):
                   "'--archivo', %r])") % (str(ayuda.RAIZ), str(self.dir / "pal.bin"))
         r = subprocess.run([sys.executable, "-c", codigo], capture_output=True, text=True, timeout=60)
         self.assertNotIn("Traceback", r.stderr)
-        self.assertIn("Enganche", r.stdout)
+        self.assertIn("Lock", r.stdout)
 
     def test_calidad(self):
         r = self.visor("--sin-ventana", "calidad", "-n", "2")

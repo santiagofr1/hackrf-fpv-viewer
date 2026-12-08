@@ -28,11 +28,13 @@ class Cascada:
         self.imagen.putpalette(PALETA)
         self.foto = ImageTk.PhotoImage(self.imagen.convert("RGB"))
 
-    def agregar(self, indices):
-        """indices: bytes de `ancho` valores 0-255 (la fila nueva, arriba)."""
-        if self.alto > 1:
-            self.imagen.paste(self.imagen.crop((0, 0, self.ancho, self.alto - 1)), (0, 1))
-        self.imagen.paste(Image.frombytes("P", (self.ancho, 1), indices), (0, 0))
+    def agregar(self, indices, filas=1):
+        """indices: bytes de `ancho` valores 0-255 (la fila nueva, arriba), repetida `filas` veces."""
+        if self.alto > filas:
+            self.imagen.paste(self.imagen.crop((0, 0, self.ancho, self.alto - filas)), (0, filas))
+        fila = Image.frombytes("P", (self.ancho, 1), indices)
+        for y in range(min(filas, self.alto)):
+            self.imagen.paste(fila, (0, y))
         self.foto.paste(self.imagen.convert("RGB"))
 
     def llenar(self, indices):

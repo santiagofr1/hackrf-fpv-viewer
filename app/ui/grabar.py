@@ -15,7 +15,7 @@ class Grabar:
         if not G.hay_ffmpeg():
             self._avisar(G.FALTA_FFMPEG, 8)
         elif not self.norma_actual or time.time() - self.ultimo_cuadro > 1:
-            self._avisar("No hay video para grabar")
+            self._avisar("No video to record")
         else:
             try:
                 self._grab_video_ruta = g.iniciar(self.norma_actual, con_audio=True)
@@ -36,7 +36,7 @@ class Grabar:
         """Avisos al terminar o fallar una grabacion."""
         g = self.video_grab
         if self._grab_video_ruta and g.terminado:
-            self._avisar(f"Error al grabar: {g.error}" if g.error
-                         else f"Video guardado sin audio: {g.audio_error}" if g.audio_error
-                         else f"Video guardado: {self._grab_video_ruta.name}", 5)
+            self._avisar(f"Recording error: {g.error}" if g.error
+                         else f"Video saved without audio: {g.audio_error}" if g.audio_error
+                         else f"Video saved: {self._grab_video_ruta.name}", 5)
             self._grab_video_ruta = None

@@ -13,14 +13,12 @@ POR_DEFECTO = {
     "norma": "Auto",
     "lna": 32,
     "vga": 22,
-    "afc": True,                # corregir solo el corrimiento de frecuencia del VTX
-    "espectro": True,           # mostrar el panel de la cascada (la clave se llama asi desde antes)
     "carpeta_grabaciones": "",  # vacio: grabaciones/ junto al programa
     "crf": 20,                  # calidad del mp4 (x264): menor = mejor y mas grande
 }
 
-# Los ajustes viejos (deint, ruido, audio, subportadora, deenfasis, color) se ignoran al leer y se
-# borran al guardar: ahora la imagen, el ruido, el audio y el color son automaticos.
+# Los ajustes viejos (deint, ruido, audio, subportadora, deenfasis, color, afc, espectro) se ignoran al leer y se
+# borran al guardar: ahora la imagen, el ruido, el audio, el color, el AFC y la cascada son automaticos.
 RANGOS = {"freq": (4000, 7000), "lna": (0, 40), "vga": (0, 62), "crf": (0, 51)}
 
 
@@ -63,7 +61,7 @@ def cargar(archivo=None):
 
 
 def guardar(ajustes, archivo=None, conservar=()):
-    """Escribe de forma atómica (archivo temporal y reemplazo). Si no se puede, sigue sin avisar.
+    """Escribe de forma atomica (archivo temporal y reemplazo). Si no se puede, sigue sin avisar.
     Las claves en `conservar` mantienen el valor que ya estaba guardado."""
     destino = Path(archivo or ruta())
     datos = {k: ajustes[k] for k in POR_DEFECTO if k in ajustes}

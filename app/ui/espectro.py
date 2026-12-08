@@ -1,59 +1,57 @@
-"""Panel de la cascada: la ventana sintonizada en vivo (cascada con el eje de frecuencias y los
-canales marcados) o, despues de un escaneo, una franja con el perfil de toda la banda y las
-senales encontradas."""
+"""Panel inferior: una cascada (waterfall) grande con el eje de frecuencias y los canales marcados.
+Vista Ventana: lo que ve la radio alrededor de la frecuencia sintonizada, una fila por espectro.
+Vista Banda: toda la banda; cada escaneo completo agrega una fila (la mas nueva arriba) y las
+senales halladas en el ultimo se marcan para sintonizarlas con un click."""
 import tkinter as tk
 
 from . import tema as T
 from .cascada import Cascada, columnas
-from .widgets import Boton, Segmentado
+from .widgets import Segmentado
 from ..nucleo import canales
 
-ALTO = 190
+ALTO_MIN = 170
 X0, DER = 46, 16            # margen izquierdo y derecho
-CAB = 34                    # alto de la cabecera
-Y0 = CAB + 16               # donde empiezan las marcas de canal (arriba de la cascada / la franja)
+CAB = 34                    # alto de la cabecera (rango y selector de vista)
+Y0 = CAB + 16               # donde empiezan las marcas de canal (arriba de la cascada)
+BAJO = 24                   # espacio bajo la cascada para los numeros del eje
 RANGO_DB = 50.0             # la escala de colores va de piso-3 a piso+47 dB
-CASCADA = (Y0 + 6, Y0 + 118)    # alto de la cascada en vivo
-FRANJA = (Y0 + 14, Y0 + 34)      # perfil de la banda (modo banda)
-EJE_VIVO, EJE_BANDA = CASCADA[1] + 9, FRANJA[1] + 9
-FILAS_Y = (FRANJA[1] + 40, FRANJA[1] + 70)    # filas de la lista de senales (modo banda)
-ANCHO_FICHA = 170           # ancho minimo de cada ficha de la lista (define cuantas por fila)
+FILAS_BANDA = 8             # alto en pixeles de cada escaneo en la cascada de la banda
 SUAVE = 0.12                # filtro del piso de ruido mostrado
+VISTAS = ("Window", "Band")
 
 
 class PanelEspectro(tk.Canvas):
-    def __init__(self, padre, al_sintonizar, al_escanear, al_modo):
-        super().__init__(padre, height=ALTO, bg=T.PANEL, bd=0, highlightthickness=0, takefocus=0)
+    def __init__(self, padre, al_sintonizar, al_modo=lambda m: None):
+        super().__init__(padre, height=ALTO_MIN, bg=T.PANEL, bd=0, highlightthickness=0, takefocus=0)
         self.al_sintonizar, self.al_modo = al_sintonizar, al_modo
         self.modo = "vivo"
-        self.ancho = 0
+        self.ancho = self.alto = 0
         self.pw = 1                     # ancho de la zona de dibujo
         self.centro = None              # MHz del centro de la ventana en vivo
         self.sintonizado = None
-        self.banda = "R"                # banda elegida (para nombrar sus canales en el perfil)
+        self.banda = "R"                # banda elegida (para nombrar sus canales)
         self.perfil = None              # (f0, paso, dB) del ultimo escaneo
         self.senales = []
-        self.progreso = None            # (hechos, total) mientras escanea
         self.piso = None
-        self.cascada = None
-        self.franja = None
-        self._fichas = []               # (x0, y0, x1, y1, mhz)
+        self.cascada = None             # vista Ventana
+        self.historia = None            # vista Banda
+        self._rango_banda = None
+        self._marcas = []               # (x, mhz) de las senales marcadas
         self._firma_eje = None
-        self.selector = Segmentado(self, ["Ventana", "Banda"], "Ventana", self._elegir, 170, 28)
-        self.boton = Boton(self, "Escanear", al_escanear, 130, 28, atajo="E")
+        self.selector = Segmentado(self, list(VISTAS), VISTAS[0], self._elegir, 170, 28)
         self.bind("<Configure>", self._ajustar)
         self.bind("<Button-1>", self._click)
 
     # --- estado ---------------------------------------------------------
 
     def _elegir(self, texto):
-        self.poner_modo("vivo" if texto == "Ventana" else "banda")
+        self.poner_modo("vivo" if texto == VISTAS[0] else "banda")
         self.al_modo(self.modo)
 
     def poner_modo(self, modo):
         if modo != self.modo:
             self.modo = modo
-            self.selector.poner("Ventana" if modo == "vivo" else "Banda")
+            self.selector.poner(VISTAS[0] if modo == "vivo" else VISTAS[1])
             self._firma_eje = None
             self._pintar_todo()
 
@@ -63,28 +61,38 @@ class PanelEspectro(tk.Canvas):
             self._firma_eje = None
             self._pintar_todo()
 
-    def poner_progreso(self, avance):
-        if avance != self.progreso:
-            self.progreso = avance
-            self._cabecera()
-
     def poner_barrido(self, perfil, senales):
+        """Un escaneo completo: agrega una fila a la cascada de la banda."""
+        f0, paso, db = perfil
+        rango = (round(f0, 1), len(db))
+        if self.historia is not None:
+            if rango != self._rango_banda:
+                self.historia.vaciar()
+            cols = columnas(db, self.pw)
+            self.historia.agregar(self._niveles(cols, sorted(cols)[len(cols) // 5]), FILAS_BANDA)
+        self._rango_banda = rango
         self.perfil, self.senales = perfil, senales
         self._firma_eje = None
         self._pintar_todo()
 
     # --- geometria ------------------------------------------------------
 
+    def _arriba_abajo(self):
+        return Y0 + 6, max(self.alto - BAJO, Y0 + 30)
+
     def _ajustar(self, evento):
-        if evento.width == self.ancho:
+        if (evento.width, evento.height) == (self.ancho, self.alto):
             return
-        self.ancho = evento.width
+        self.ancho, self.alto = evento.width, evento.height
         self.pw = max(self.ancho - X0 - DER, 100)
-        self.cascada = Cascada(self.pw, CASCADA[1] - CASCADA[0])
-        self.franja = Cascada(self.pw, FRANJA[1] - FRANJA[0])
+        arriba, abajo = self._arriba_abajo()
+        self.cascada = Cascada(self.pw, abajo - arriba)
+        self.historia = Cascada(self.pw, abajo - arriba)
+        self._rango_banda = None
+        if self.perfil:                 # el escaneo que habia se repinta como primera fila
+            self.poner_barrido(self.perfil, self.senales)
         self.delete("all")
-        self.create_window(self.ancho - 16, 3, anchor="ne", window=self.boton)
-        self.create_window(self.ancho - 16 - 130 - 12, 3, anchor="ne", window=self.selector)
+        self.create_window(self.ancho - 16, 3, anchor="ne", window=self.selector)
         self._firma_eje = None
         self._pintar_todo()
 
@@ -96,6 +104,8 @@ class PanelEspectro(tk.Canvas):
         if self.modo == "banda" and self.perfil:
             f0, paso, db = self.perfil
             return f0, f0 + paso * len(db)
+        if self.modo == "banda":
+            return 5620.0, 5960.0
         c = self.centro if self.centro is not None else (self.sintonizado or 5800)
         return c - 8, c + 8
 
@@ -106,54 +116,34 @@ class PanelEspectro(tk.Canvas):
             return
         self._eje()
         self._cabecera()
-        self.delete("senales")
-        self._fichas = []
-        if self.modo == "banda":
-            self._pintar_banda()
+        self._pintar_senales()
 
     def _cabecera(self):
         self.delete("cab")
-        if not self.ancho:
-            return
-        self.create_text(X0 - 30, CAB // 2 + 1, text="Cascada", font=T.F["etiqueta"],
-                         fill=T.APAGADO, anchor="w", tags="cab")
         a, b = self._rango()
-        angosto = self.ancho < 820
-        if self.progreso:
-            texto, color = (f"Escaneando {self.progreso[0]}/{self.progreso[1]}" if angosto else
-                            f"Escaneando la banda  {self.progreso[0]} de {self.progreso[1]}"), T.AVISO
-        elif self.modo == "banda" and not self.perfil:
-            texto, color = "sin escaneo todavía", T.TENUE
-        elif self.modo == "banda":
-            n = len(self.senales)
-            texto = f"{a:.0f} – {b:.0f} MHz   " + (str(n) if angosto else f"{n} señal{'es' if n != 1 else ''}")
-            color = T.TEXTO if n else T.APAGADO
-        else:
-            texto, color = f"{a:.0f} – {b:.0f} MHz", T.APAGADO
-        self.create_text(X0 + 56, CAB // 2 + 1, text=texto, font=T.F["numero_chico"],
-                         fill=color, anchor="w", tags="cab")
+        self.create_text(X0, CAB // 2 + 1, text=f"{a:.0f} – {b:.0f} MHz", font=T.F["numero_chico"],
+                         fill=T.APAGADO, anchor="w", tags="cab")
 
     def _eje(self):
-        firma = (self.modo, self._rango(), self.sintonizado, self.banda, self.ancho)
+        firma = (self.modo, self._rango(), self.sintonizado, self.banda, self.ancho, self.alto)
         if firma == self._firma_eje:
             return
         self._firma_eje = firma
         self.delete("eje")
         a, b = self._rango()
         banda = self.modo == "banda"
-        arriba, abajo = FRANJA if banda else CASCADA
-        foto = (self.franja if banda else self.cascada).foto
+        arriba, abajo = self._arriba_abajo()
+        foto = (self.historia if banda else self.cascada).foto
         self.create_rectangle(X0, arriba, X0 + self.pw, abajo, fill=T.FONDO, outline=T.LINEA,
                               tags="eje")
         self.create_image(X0, arriba, anchor="nw", image=foto, tags="eje")
         paso = 20 if banda else 2
-        y_eje = EJE_BANDA if banda else EJE_VIVO
         for f in range(int(a // paso + 1) * paso, int(b) + 1, paso):
             x = self._x(f)
             self.create_line(x, abajo, x, abajo + 4, fill=T.APAGADO, tags="eje")
             if not X0 + 20 < x < X0 + self.pw - 20:
                 continue
-            self.create_text(x, y_eje, text=str(f), font=T.F["numero_chico"], fill=T.APAGADO,
+            self.create_text(x, abajo + 14, text=str(f), font=T.F["numero_chico"], fill=T.APAGADO,
                              tags="eje")
         self._canales(a, b, banda)
         if self.sintonizado is not None and a <= self.sintonizado <= b:
@@ -161,7 +151,7 @@ class PanelEspectro(tk.Canvas):
             self.create_line(x, Y0, x, abajo, fill=T.ACENTO, dash=(4, 3), tags=("eje", "marca"))
 
     def _canales(self, a, b, banda):
-        """Marcas de los canales estandar que caen en la ventana; en la vista en vivo los nombra."""
+        """Marcas de los canales estandar que caen en la ventana; en la vista Ventana los nombra."""
         ultimo = -99
         for f in sorted({f for c in canales.BANDAS.values() for f in c if a <= f <= b}):
             x = self._x(f)
@@ -172,6 +162,24 @@ class PanelEspectro(tk.Canvas):
                 self.create_text(x, Y0 - 4, text=nombre, font=T.F["numero_chico"],
                                  fill=T.APAGADO, tags="eje")
                 ultimo = x
+
+    def _pintar_senales(self):
+        """Vista Banda: marca (con su frecuencia) cada senal del ultimo escaneo."""
+        self.delete("senales")
+        self._marcas = []
+        if self.modo != "banda" or not self.perfil:
+            return
+        abajo = self._arriba_abajo()[1]
+        ultimo = -99
+        for s in self.senales:
+            x = self._x(s.mhz)
+            self.create_line(x, Y0 + 14, x, abajo, fill=T.BIEN, dash=(2, 3), tags="senales")
+            self.create_image(x, Y0 + 5, image=T.punto(10, T.BIEN), tags="senales")
+            if x - ultimo >= 40:
+                self.create_text(x + 9, Y0 + 5, text=f"{s.mhz:.0f}", font=T.F["numero_chico"],
+                                 fill=T.TEXTO, anchor="w", tags="senales")
+                ultimo = x
+            self._marcas.append((x, s.mhz))
 
     # --- dibujo dinamico ----------------------------------------------
 
@@ -197,67 +205,9 @@ class PanelEspectro(tk.Canvas):
         self.piso = piso if self.piso is None else self.piso + SUAVE * (piso - self.piso)
         self.cascada.agregar(self._niveles(cols, self.piso))
 
-    def _pintar_banda(self):
-        if not self.perfil:
-            self.create_text(X0 + self.pw // 2, FRANJA[1] + 40, tags="senales",
-                             text="Apretá Escanear (E) para buscar señales en toda la banda",
-                             font=T.F["texto"], fill=T.APAGADO)
-            self.create_text(X0 + self.pw // 2, FRANJA[1] + 62, tags="senales",
-                             text="El video se interrumpe unos segundos",
-                             font=T.F["chico"], fill=T.TENUE)
-            return
-        f0, paso, db = self.perfil
-        cols = columnas(db, self.pw)
-        self.franja.llenar(self._niveles(cols, sorted(cols)[len(cols) // 5]))
-        for i, s in enumerate(self.senales[:self._por_fila() * 2]):
-            x = self._x(s.mhz)
-            self.create_line(x, Y0 + 14, x, FRANJA[1], fill=T.BIEN, dash=(2, 3), tags="senales")
-            self.create_image(x, Y0 + 5, image=T.punto(16, T.BIEN), tags="senales")
-            self.create_text(x, Y0 + 5, text=str(i + 1), font=T.F["numero_chico"],
-                             fill=T.FONDO, tags="senales")
-        self._lista()
-
-    def _por_fila(self):
-        return max(2, min(4, (self.pw + 8) // (ANCHO_FICHA + 8)))
-
-    def _lista(self):
-        fila = self._por_fila()
-        ancho = (self.pw - (fila - 1) * 8) // fila
-        for i, s in enumerate(self.senales[:fila * 2]):
-            x0 = X0 + (i % fila) * (ancho + 8)
-            y0 = FILAS_Y[i // fila] - 12
-            activa = self.sintonizado is not None and abs(s.mhz - self.sintonizado) < 1
-            self.create_image(x0, y0, anchor="nw", tags="senales", image=T.caja(
-                ancho, 24, 6, T.ACENTO_FONDO if activa else T.ELEVADO, T.ACENTO if activa else T.LINEA))
-            cy = y0 + 12
-            self.create_image(x0 + 14, cy, image=T.punto(16, T.BIEN), tags="senales")
-            self.create_text(x0 + 14, cy, text=str(i + 1), font=T.F["numero_chico"],
-                             fill=T.FONDO, tags="senales")
-            self.create_text(x0 + 30, cy, text=f"{s.mhz:.0f}", font=T.F["numero"], fill=T.TEXTO,
-                             anchor="w", tags="senales")
-            self.create_text(x0 + 76, cy, text=s.canal or "", font=T.F["canal"], fill=T.APAGADO,
-                             anchor="w", tags="senales")
-            self.create_text(x0 + ancho - 8, cy, text=f"+{s.db:.0f} dB", font=T.F["numero"],
-                             fill=T.BIEN, anchor="e", tags="senales")
-            self._fichas.append((x0, y0, x0 + ancho, y0 + 24, s.mhz))
-        if len(self.senales) > fila * 2:
-            self.create_text(X0 + self.pw, FILAS_Y[1] + 22, anchor="e", tags="senales",
-                             text=f"y {len(self.senales) - fila * 2} más, más débiles",
-                             font=T.F["chico"], fill=T.TENUE)
-        elif not self.senales:
-            self.create_text(X0 + self.pw // 2, FILAS_Y[0] + 6, tags="senales",
-                             text="No se encontró ninguna señal de video", font=T.F["texto"],
-                             fill=T.APAGADO)
-
     def _click(self, evento):
-        if self.modo != "banda":
+        if self.modo != "banda" or not Y0 - 6 <= evento.y < self._arriba_abajo()[1]:
             return
-        for x0, y0, x1, y1, mhz in self._fichas:
-            if x0 <= evento.x < x1 and y0 <= evento.y < y1:
-                self.al_sintonizar(mhz)
-                return
-        if Y0 - 4 <= evento.y < FRANJA[1] and self.senales:       # tambien se puede tocar el marcador
-            for s in self.senales[:self._por_fila() * 2]:
-                if abs(self._x(s.mhz) - evento.x) < 10:
-                    self.al_sintonizar(s.mhz)
-                    return
+        cerca = [(abs(x - evento.x), mhz) for x, mhz in self._marcas if abs(x - evento.x) < 12]
+        if cerca:
+            self.al_sintonizar(min(cerca)[1])

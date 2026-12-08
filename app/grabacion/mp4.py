@@ -17,7 +17,7 @@ from PIL import Image
 ANCHO, ALTO = 640, 480              # salida 4:3, como se ve en pantalla
 CUADROS_POR_S = {"PAL": 50.0, "NTSC": 60000 / 1001}
 COLA = 12
-FALTA_FFMPEG = "Falta ffmpeg: sudo apt install ffmpeg"
+FALTA_FFMPEG = "ffmpeg is missing: sudo apt install ffmpeg"
 
 
 def hay_ffmpeg():
@@ -151,12 +151,12 @@ class GrabadorVideo:
                      "-c:a", "aac", "-b:a", "96k", "-shortest", str(salida)]
             r = subprocess.run(orden, stdin=subprocess.DEVNULL, capture_output=True)
             if r.returncode:
-                self.audio_error = "No se pudo agregar el audio"
+                self.audio_error = "Could not add the audio"
                 salida.unlink(missing_ok=True)
             else:
                 salida.replace(self.ruta)
         except OSError as e:
-            self.audio_error = f"No se pudo agregar el audio: {e}"
+            self.audio_error = f"Could not add the audio: {e}"
         finally:
             ruta.unlink(missing_ok=True)
 
@@ -207,7 +207,7 @@ class GrabadorVideo:
             salida = proc.stderr.read().decode(errors="replace").strip()
             proc.stderr.close()
             if proc.wait() and not self.error:
-                self.error = salida.splitlines()[-1] if salida else "ffmpeg terminó con error"
+                self.error = salida.splitlines()[-1] if salida else "ffmpeg failed"
             self._fin = self._fin or time.monotonic()
             self._agregar_pista_de_audio()
             # si ffmpeg murio antes de que pidieran parar, vaciar la cola para no trabar a nadie

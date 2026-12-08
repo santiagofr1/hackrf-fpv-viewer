@@ -44,13 +44,13 @@ class Reproductor:
         if self._corriendo:
             return True
         if not self.comando:
-            self.error = "Falta pw-play o aplay para el audio"
+            self.error = "pw-play or aplay is needed for audio"
             return False
         try:
             self.proc = subprocess.Popen(self.comando, stdin=subprocess.PIPE,
                                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         except OSError as e:
-            self.error = f"No se pudo abrir el audio: {e.strerror or e}"
+            self.error = f"Could not open audio: {e.strerror or e}"
             return False
         try:
             fcntl.fcntl(self.proc.stdin.fileno(), F_SETPIPE_SZ, 4096)
@@ -106,6 +106,6 @@ class Reproductor:
                 self.proc.stdin.write(trozo)
                 self.proc.stdin.flush()
             except (BrokenPipeError, OSError, ValueError):
-                self.error = "El reproductor de audio se cerró"
+                self.error = "The audio player closed"
                 self._corriendo = False
                 return

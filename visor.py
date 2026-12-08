@@ -1,24 +1,24 @@
 #!/usr/bin/env python3
-"""Visor en vivo de video FPV analogico (PAL/NTSC, a color) con un HackRF. Solo recibe.
+"""Live analog FPV video viewer (PAL/NTSC, colour) for a HackRF. Receive only.
 
-Teclas: 1-8 canal de la banda | flechas izq/der: sintonia fina 1 MHz
-        arriba/abajo: ganancia | s: guardar foto
-        e: escanear la banda (corta el video ~1 s) | a: AFC si/no | p: panel de cascada
-        r: grabar video (mp4, hace falta ffmpeg) | q: salir
+Keys: 1-8 channel of the band | left/right: fine tune 1 MHz
+      up/down: gain | s: save a snapshot
+      r: record video (mp4, needs ffmpeg) | q: quit
 
-La imagen (cuadro completo), el color, la reduccion de ruido y el audio son automaticos.
+The picture (full frame), colour, noise reduction, audio and AFC are automatic. The waterfall at
+the bottom is always on (Window / Band views); with no video the band is scanned every few seconds.
 
-Sin ventana (para pruebas y uso remoto), con --sin-ventana ACCION:
-        medir     mide cada canal de la banda y muestra una tabla
-        calidad   muestra enganche y SNR durante -n segundos
-        video     graba -n segundos a mp4
-        iq        graba -n segundos de IQ crudo (SigMF)
-        fotos     guarda -n cuadros como PNG
-        audio     guarda -n segundos del audio de la subportadora como WAV
-        escanear  escanea toda la banda y muestra las senales de video encontradas
+Without a window (for tests and remote use), with --sin-ventana ACTION:
+      medir     measure every channel of the band and print a table
+      calidad   print lock and SNR for -n seconds
+      video     record -n seconds to mp4
+      iq        record -n seconds of raw IQ (SigMF)
+      fotos     save -n frames as PNG
+      audio     save -n seconds of the audio subcarrier as WAV
+      escanear  scan the whole band and print the video signals found
 
-Lo ultimo usado (frecuencia, banda, formato, ganancia, AFC, cascada) se recuerda en
-~/.config/hackrf-fpv-viewer/ajustes.json; las opciones de la linea de comandos mandan.
+The last used values (frequency, band, format, gain) are remembered in
+~/.config/hackrf-fpv-viewer/ajustes.json; command line options win.
 """
 import argparse
 import sys
@@ -33,36 +33,36 @@ RUIDOS = ("nada", "suave", "fuerte", "auto")
 def leer_argumentos(argv=None):
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("-f", "--freq", type=int, help="MHz (default: la ultima, o 5658 = R1)")
-    ap.add_argument("-l", "--lna", type=int, help="0-40, de a 8")
-    ap.add_argument("-g", "--vga", type=int, help="0-62, de a 2")
-    ap.add_argument("--norma", choices=("auto", "pal", "ntsc"), help="formato de video")
-    ap.add_argument("--sin-color", action="store_true", help="imagen en blanco y negro (para pruebas)")
-    ap.add_argument("--sin-afc", action="store_true", help="no corregir el corrimiento de frecuencia")
-    ap.add_argument("--archivo", help="reproducir una captura IQ (.bin, .sigmf-data o "
-                                      ".sigmf-meta, 16 MS/s) en vez del HackRF")
+    ap.add_argument("-f", "--freq", type=int, help="MHz (default: the last one, or 5658 = R1)")
+    ap.add_argument("-l", "--lna", type=int, help="0-40, in steps of 8")
+    ap.add_argument("-g", "--vga", type=int, help="0-62, in steps of 2")
+    ap.add_argument("--norma", choices=("auto", "pal", "ntsc"), help="video format")
+    ap.add_argument("--sin-color", action="store_true", help="black and white picture (for tests)")
+    ap.add_argument("--sin-afc", action="store_true", help="turn the automatic frequency correction (AFC) off (for tests)")
+    ap.add_argument("--archivo", help="play an IQ capture (.bin, .sigmf-data or "
+                                      ".sigmf-meta, 16 MS/s) instead of the HackRF")
     ap.add_argument("--deint", choices=DEINT, default="cuadro",
-                    help="para pruebas. imagen: campo (menor latencia), bob o cuadro completo "
-                         "(tejido con movimiento; default)")
+                    help="for tests. picture: campo (field, lowest latency), bob or cuadro "
+                         "(full frame, motion-adaptive weave; default)")
     ap.add_argument("--ruido", choices=RUIDOS, default="auto",
-                    help="para pruebas. reduccion de ruido temporal: nada, suave, fuerte o auto "
-                         "(la elige el motor segun la SNR; default)")
+                    help="for tests. temporal noise reduction: nada (none), suave (light), fuerte "
+                         "(strong) or auto (the engine picks from the SNR; default)")
     ap.add_argument("--deenfasis", action="store_true",
-                    help="para pruebas. desenfasis de video (VTX con preenfasis)")
-    ap.add_argument("--audio", action="store_true", help="(sin efecto: el audio ya esta siempre prendido)")
+                    help="for tests. video de-emphasis (VTX with pre-emphasis)")
+    ap.add_argument("--audio", action="store_true", help="(no effect: audio is always on)")
     ap.add_argument("--subportadora", choices=("auto", "6.5", "6.0", "5.5"), default="auto",
-                    help="MHz sobre la portadora de video; auto prueba las tres (default)")
-    ap.add_argument("--invertir", action="store_true", help="si no engancha nunca, probar esto")
+                    help="MHz above the video carrier; auto tries all three (default)")
+    ap.add_argument("--invertir", action="store_true", help="if it never locks, try this")
     ap.add_argument("--sin-ajustes", action="store_true",
-                    help="no leer ni guardar los ajustes recordados")
-    sv = ap.add_argument_group("sin ventana")
+                    help="do not read or save the remembered settings")
+    sv = ap.add_argument_group("without a window")
     sv.add_argument("--sin-ventana", metavar="ACCION",
                     choices=("medir", "calidad", "video", "iq", "fotos", "escanear", "audio"),
-                    help="medir | calidad | video | iq | fotos | escanear | audio (ver arriba)")
+                    help="medir | calidad | video | iq | fotos | escanear | audio (see above)")
     sv.add_argument("-n", "--cantidad", type=float, default=5,
-                    help="segundos (calidad, video, iq, audio) o cuadros (fotos); default 5")
-    sv.add_argument("--banda", help="medir: R, A, B, E, F o todas (default: la ultima)")
-    sv.add_argument("--salida", help="carpeta de destino (default: grabaciones/ o capturas/); audio: o un archivo .wav")
+                    help="seconds (calidad, video, iq, audio) or frames (fotos); default 5")
+    sv.add_argument("--banda", help="medir: R, A, B, E, F or todas (all; default: the last one)")
+    sv.add_argument("--salida", help="destination folder (default: grabaciones/ or capturas/); audio: or a .wav file")
     return ap.parse_args(argv)
 
 
@@ -76,8 +76,6 @@ def resolver_ajustes(a):
     if a.freq is not None:
         from app.nucleo.canales import banda_de
         cfg["banda"] = banda_de(a.freq)
-    if a.sin_afc:
-        cfg["afc"] = False
     return cfg
 
 
@@ -88,7 +86,7 @@ def argumentos_motor(a, cfg, archivo=None):
         argumentos += ["-a", str(archivo)]
     if a.invertir:
         argumentos.append("-i")
-    if cfg["afc"]:
+    if not a.sin_afc:
         argumentos.append("-A")
     argumentos += ["-d", str(DEINT.index(a.deint)), "-n", str(RUIDOS.index(a.ruido))]
     if a.deenfasis:
@@ -126,7 +124,7 @@ def main(argv=None):
     guardar = not a.sin_ajustes
     try:
         Ventana(motor, cfg, con_archivo=bool(archivo), guardar=guardar,
-                subportadora=a.subportadora).correr()
+                subportadora=a.subportadora, afc=not a.sin_afc).correr()
     except KeyboardInterrupt:
         pass
     finally:

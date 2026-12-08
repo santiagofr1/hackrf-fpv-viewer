@@ -13,12 +13,13 @@ Receive only, nothing is ever transmitted.
   above the noise floor. Channels with a signal are shown in green.
 - Low latency: about 17 ms from the end of a field to the screen, measured.
   The signal processing is written in C; the window is Python/Tkinter.
-- Live waterfall of the tuned window (±8 MHz), with the tuned frequency and the standard
-  channels marked.
-- Band scanner: finds FM video carriers anywhere in 5620–5960 MHz (not only on the standard
-  channels) and lists them with their strength; click one to tune it.
-- AFC: follows the carrier when a cheap VTX drifts (up to ±2 MHz) by correcting the signal
-  digitally, without retuning.
+- Large waterfall under the video, always on, in two views: the tuned window (±8 MHz) or the
+  whole band, with the tuned frequency and the standard channels marked.
+- Automatic band scanner: while there is no video it scans 5620–5960 MHz every few seconds,
+  finds FM video carriers anywhere (not only on the standard channels) and marks them on the
+  band waterfall; click one to tune it. It never interrupts a picture.
+- AFC, always on: follows the carrier when a cheap VTX drifts (up to ±2 MHz) by correcting the
+  signal digitally, without retuning.
 - Full frames, always: each field is woven with the previous one into a full-height picture,
   with motion detection so moving edges do not comb. It adds no delay.
 - Automatic noise reduction: the engine measures the SNR and applies none, light or strong
@@ -31,7 +32,7 @@ Receive only, nothing is ever transmitted.
   On pure noise it reads 0 lock and no SNR.
 - Records what is on screen to mp4 (needs `ffmpeg`). Raw IQ recording with SigMF metadata is
   available in headless mode.
-- Remembers frequency, band, video format, gain, AFC and the waterfall switch between sessions.
+- Remembers frequency, band, video format and gain between sessions.
 - Headless mode (no window) for scripts, tests and remote use.
 - Playback of recorded IQ files (raw `.bin` or SigMF), so it can be tried without a radio.
 
@@ -56,7 +57,7 @@ sudo apt install build-essential libhackrf-dev python3-tk python3-pil python3-nu
 python3 visor.py                     # live, on the last channel used (first run: R1, 5658 MHz)
 python3 visor.py -f 5732             # start on another frequency (MHz)
 python3 visor.py --norma pal         # force PAL (auto, pal, ntsc)
-python3 visor.py --sin-afc           # AFC off
+python3 visor.py --sin-afc           # AFC off (for tests; it is always on in the window)
 python3 visor.py --ruido fuerte      # force the noise reduction (nada, suave, fuerte; default auto), for tests
 python3 visor.py --deint bob         # picture mode (campo, bob, cuadro; default cuadro), for tests
 python3 visor.py --subportadora 6.0  # fix the sound subcarrier instead of searching (6.5, 6.0, 5.5)
@@ -73,15 +74,12 @@ Close other programs that use the HackRF (SDR++, GQRX) first.
 | `1`–`8` | channel of the selected band |
 | Left / Right | fine tuning, 1 MHz steps |
 | Up / Down | gain |
-| `e` | scan the whole band (cuts the video for about a second) |
-| `a` | AFC on/off |
-| `p` | show or hide the waterfall panel |
 | `s` | save a snapshot to `capturas/` |
 | `r` | record video to `grabaciones/` (mp4) |
 | `q` | quit |
 
-The interface text is in Spanish. The picture mode (full frames), color, noise reduction and
-audio are automatic and have no controls; the command-line options above are for tests.
+The interface is in English. The picture mode (full frames), color, noise reduction, audio, AFC,
+band scanning and the waterfall are automatic and have no controls; the command-line options above are for tests.
 
 ### Picture: fields, frames and noise
 
@@ -169,28 +167,29 @@ silent too, which is why the search moves on.
 
 ### Waterfall panel
 
-Under the video, on by default (`p` or the *Cascada* switch, remembered). Two views:
+Under the video, always visible: about 28 % of the height of the left column (the video shrinks
+to make room and stays 4:3). The *Window* / *Band* selector at its top right chooses the view:
 
-- **Ventana**: what the radio sees around the tuned frequency, ±8 MHz, as a waterfall (newest at
+- **Window**: what the radio sees around the tuned frequency, ±8 MHz, as a waterfall (newest at
   the top, colour = level above the noise floor) with the frequency axis under it. The dashed
   line is the tuned frequency; the names above are the standard channels that fall in the
   window. It
   costs nothing on the radio (no retuning): the engine computes a 1024-point FFT (Hann window,
   28 averaged per spectrum, about 17 spectra per second) from the same samples it demodulates.
   The DC spike of the HackRF is removed before the FFT.
-- **Banda**: after a scan, the power profile of the whole band as a colour strip with the signals
-  found numbered, and a list below. Click an entry (or its marker) to tune it.
+- **Band**: the whole band as a waterfall too: every completed scan adds a row at the top (8
+  pixels tall) and the history scrolls down. The signals found by the latest scan are marked
+  with their frequency; click one to tune it (the window never tunes by itself).
 
 ### Band scanner
 
-`e` (or the *Escanear* button) hops across 5620–5960 MHz in 12 MHz steps, measures the
-spectrum at each hop and builds the band profile. **The video is interrupted while it runs**
-(29 hops, about half a second to a second; the video area says so). It is refused while IQ is
-being recorded (headless), and tuning something cuts it short.
-
-When there has been no video for 4 seconds it also scans by itself, at most once every 45 s;
-it never does that while there is video (the engine refuses too). A scan only needs a manual
-`e` if there is video on screen.
+When there has been no video for 4 seconds the window scans by itself and repeats every 3.5
+seconds for as long as there is no video. It hops across 5620–5960 MHz in 12 MHz steps,
+measures the spectrum at each hop and builds the band profile (29 hops, about half a second
+to a second). It never does that while there is video (the engine refuses too), and tuning a
+channel postpones the next scan by 8 seconds so the new signal can lock. Headless, `--sin-ventana
+escanear` runs one scan and prints the table. The scan is refused while IQ is being recorded
+(headless), and tuning something cuts it short.
 
 How a signal is told from the rest: the hops are stitched on one grid (each point comes from
 the hop it is closest to the centre of; the 7 bins around each hop centre, where the HackRF
@@ -206,7 +205,7 @@ is within about 1 MHz of the channel; the nearest standard channel is named if i
 ### AFC
 
 Cheap VTXs drift hundreds of kHz, and 5.8 GHz video needs the carrier near the centre of
-the 7 MHz filter. With AFC on (the default, `a` to toggle, remembered) the engine measures,
+the 7 MHz filter. With AFC on (always, in the window; `--sin-afc` turns it off for tests) the engine measures,
 on every decoded field, the demodulated level of the back porch (the blanking level right
 after the sync pulse and burst). That level does not depend on the picture, and a VTX that
 is centered puts it at a known frequency (about −1.7 MHz in the demodulator, measured on a real
@@ -253,12 +252,11 @@ Files are named `fpv_YYYYmmdd_HHMMSS.*` and go to `grabaciones/` (ignored by git
 
 ### Settings
 
-The last frequency, band, video format, LNA/VGA gain, AFC and waterfall switch are saved to
+The last frequency, band, video format, LNA/VGA gain are saved to
 `~/.config/hackrf-fpv-viewer/ajustes.json` (`$XDG_CONFIG_HOME` is respected). A missing
 or damaged file, or a bad value in it, falls back to the defaults. Settings written by older
-versions (`deint`, `ruido`, `audio`, `subportadora`, `deenfasis`, `color`) are ignored and dropped
-the next time the file is saved; the waterfall switch is still stored under the old key
-`espectro`. Command-line options (`-f`, `-l`, `-g`, `--norma`) win over what is saved, and
+versions (`deint`, `ruido`, `audio`, `subportadora`, `deenfasis`, `color`, `afc`, `espectro`) are ignored and dropped
+the next time the file is saved. Command-line options (`-f`, `-l`, `-g`, `--norma`) win over what is saved, and
 `--sin-ajustes` ignores and does not write the file. While playing a file the frequency
 and band are not saved. Two options can only be set by editing the file:
 `carpeta_grabaciones` (where recordings go) and `crf` (mp4 quality, 0-51, lower is
@@ -321,8 +319,8 @@ HackRF ─► radio ─► demod ─► sincro ─► color ─► cuadro ─►
 | `app/grabacion/mp4.py` | video recording through `ffmpeg`, with the audio track |
 | `app/grabacion/sigmf.py` | opening SigMF recordings |
 | `app/ui/ventana.py` | main window, wires the interface together |
-| `app/ui/espectro.py`, `app/ui/cascada.py` | waterfall panel (waterfall, band profile strip, signal list) |
-| `app/ui/escaneo.py` | window part that handles scanning, the AFC and panel switches |
+| `app/ui/espectro.py`, `app/ui/cascada.py` | waterfall panel (Window and Band waterfalls, signal markers) |
+| `app/ui/escaneo.py` | window part that handles the automatic band scan |
 | `app/ui/sonido.py` | window part for the audio (player and subcarrier search request) |
 | `app/ui/grabar.py` | window part for video recording |
 | `app/ui/video.py`, `app/ui/widgets.py`, `app/ui/tema.py` | video view and status bar, controls, colors and fonts |

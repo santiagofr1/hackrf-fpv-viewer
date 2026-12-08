@@ -60,7 +60,7 @@ static void *escribir(void *nada)
         size_t escrito = fwrite(cola + desde, 1, n, archivo);
         pthread_mutex_lock(&candado);
         if (escrito < n && estado == GRAB_GRABANDO) {
-            snprintf(error, sizeof error, "error al escribir: %s", strerror(errno));
+            snprintf(error, sizeof error, "write error: %s", strerror(errno));
             estado = GRAB_ERROR;
         }
         lectura = (lectura + n) % COLA;
@@ -77,13 +77,13 @@ int grabador_iniciar(const char *ruta, double mhz, int esperar)
         grabador_detener();
     error[0] = 0;
     if (!cola && !(cola = malloc(COLA))) {
-        snprintf(error, sizeof error, "sin memoria para la grabacion");
+        snprintf(error, sizeof error, "out of memory for the recording");
         estado = GRAB_ERROR;
         return 0;
     }
     snprintf(ruta_datos, sizeof ruta_datos, "%s", ruta);
     if (!(archivo = fopen(ruta_datos, "wb"))) {
-        snprintf(error, sizeof error, "no se puede crear %s: %s", ruta, strerror(errno));
+        snprintf(error, sizeof error, "cannot create %s: %s", ruta, strerror(errno));
         estado = GRAB_ERROR;
         return 0;
     }
