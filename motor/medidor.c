@@ -3,7 +3,9 @@
 #include <math.h>
 #include <string.h>
 
+#include "espectro.h"
 #include "filtros.h"
+#include "protocolo.h"
 #include "radio.h"
 #include "salto.h"
 
@@ -18,6 +20,19 @@ static int total, turno, lista;
 static enum { QUIETO, YENDO, VOLVIENDO } estado;
 static uint64_t proximo, ultimo_campo;
 static int hubo_campo, en_pausa;
+
+/* Espectro del canal medido (los segmentos del bloque que ya se leyo): la banda en vivo lo usa
+ * para mostrar la banda sin cortar el video. Cuesta unas pocas FFT. */
+static void informar_canal(const uint8_t *iq, size_t n, double mhz)
+{
+    static Espectro e;
+    static float db[ESP_N];
+    espectro_reiniciar(&e);
+    for (int d = 0; d + ESP_N <= (int)(n / 2); d += ESP_N)
+        espectro_segmento(&e, (const int8_t *)iq + 2 * d);
+    espectro_db(&e, db);
+    protocolo_espectro(PROTO_ESP_CANAL, mhz, 0, 0, db, ESP_N);
+}
 
 void medidor_campo(uint64_t pos)
 {
@@ -84,6 +99,7 @@ UsoBloque medidor_bloque(const uint8_t *iq, size_t n, uint64_t pos)
         if (!salto_asentado(pos))
             return MEDIDOR_OCUPADO;
         potencia[turno] = medir(iq, n);
+        informar_canal(iq, n, canal[turno]);
         salto_ir(elegido);
         estado = VOLVIENDO;
         terminar_turno();

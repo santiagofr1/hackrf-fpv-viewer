@@ -17,7 +17,7 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from app.nucleo import ajustes, canales, escaner, motor  # noqa: E402
+from app.nucleo import ajustes, banda as banda_viva, canales, escaner, motor  # noqa: E402
 from tests import ayuda  # noqa: E402
 from tests.senal import BARRAS, banda, generar  # noqa: E402
 
@@ -241,6 +241,15 @@ class EscanerEnElMotor(unittest.TestCase):
     def saltos(self, mensajes):
         return [(t, motor.espectro(d)) for t, tipo, d in mensajes if tipo == b"S"]
 
+    def test_el_medidor_manda_el_espectro_del_canal_que_mide(self):
+        m = self.correr("pal.bin", [(0.2, "canales 5695 5732")], segundos=1.5)
+        canal = [e for _, e in self.saltos(m) if e[0] == 3]
+        self.assertGreaterEqual(len(canal), 1)
+        modo, centro, indice, total, bins = canal[0]
+        self.assertEqual((centro, indice, total, len(bins)), (5695.0, 0, 0, 1024))
+        self.assertTrue(all(np.isfinite(b) and b > -150 for b in bins))
+        self.assertGreater(len([1 for _, tipo, _ in m if tipo == b"V"]), 10, "sigue el video")
+
     def test_escanea_toda_la_banda_y_avisa_el_final(self):
         m = self.correr("pal.bin", [(1.0, "escanear")])
         s = [(t, e) for t, e in self.saltos(m) if e[0] != 0]
@@ -287,6 +296,89 @@ class EscanerEnElMotor(unittest.TestCase):
                                     (1.5, "escanear")], 2.5)
         self.assertEqual([x[0] for _, x in self.saltos(m)], [2])
         self.assertEqual(self.saltos(m)[0][1][3], 0)
+
+
+class BandaEnVivo(unittest.TestCase):
+    """La banda compuesta con lo ultimo medido en cada frecuencia (python puro, sin senales)."""
+
+    @staticmethod
+    def espectro(ruido=-65.0, joroba=0.0):
+        """1024 bins: ruido plano y, si se pide, una joroba de ~10 MHz en el centro."""
+        return [ruido + (joroba if abs(i - 512) < 320 else 0.0) for i in range(1024)]
+
+    def test_lo_nunca_medido_queda_de_fondo(self):
+        b = banda_viva.BandaViva()
+        self.assertIsNone(b.fila(0.0))
+        b.poner_salto(5700.0, self.espectro(), 0.0)
+        valores, piso = b.fila(0.0)
+        medidos = [i for i, v in enumerate(valores) if v > -1e9]
+        self.assertGreater(len(medidos), 150)
+        self.assertLess(len(medidos), 250)          # solo +-6.5 MHz del salto, no toda la banda
+        i = int(round((5700 - banda_viva.DESDE) / escaner.PASO_MHZ))
+        self.assertTrue(medidos[0] < i < medidos[-1])
+        self.assertEqual(valores[0], -float("inf"))
+        self.assertAlmostEqual(piso, -65.0, delta=0.5)
+
+    def test_lo_mas_nuevo_pisa_a_lo_viejo_en_su_zona(self):
+        b = banda_viva.BandaViva()
+        b.poner_salto(5700.0, self.espectro(), 0.0)
+        b.poner_salto(5800.0, self.espectro(), 0.0)
+        b.poner_salto(5700.0, self.espectro(joroba=30), 5.0)
+        valores, _ = b.fila(5.0)
+        i700 = int(round((5700 - banda_viva.DESDE) / escaner.PASO_MHZ))
+        i800 = int(round((5800 - banda_viva.DESDE) / escaner.PASO_MHZ))
+        self.assertGreater(valores[i700], -45)
+        self.assertLess(valores[i800], -60)
+
+    def test_los_escaneos_entran_en_la_misma_banda(self):
+        b = banda_viva.BandaViva()
+        saltos = [(c, self.espectro(joroba=25)) for c in (5700.0, 5712.0, 5724.0)]
+        f0, db = escaner.armar_perfil(saltos)
+        b.poner_perfil(f0, db, 1.0)
+        valores, _ = b.fila(1.0)
+        i = int(round((5712 - banda_viva.DESDE) / escaner.PASO_MHZ))
+        self.assertGreater(valores[i], -45)
+        self.assertEqual(valores[int(round((5800 - banda_viva.DESDE) / escaner.PASO_MHZ))], -float("inf"))
+
+    def test_lo_viejo_se_apaga_un_poco_pero_no_el_ruido(self):
+        b = banda_viva.BandaViva()
+        b.poner_salto(5700.0, self.espectro(joroba=30), 0.0)
+        b.poner_salto(5800.0, self.espectro(), 0.0)
+        nuevo, piso = b.fila(0.0)
+        viejo, _ = b.fila(banda_viva.OLVIDO_S)
+        i = int(round((5700 - banda_viva.DESDE) / escaner.PASO_MHZ))
+        self.assertAlmostEqual(viejo[i] - piso, (nuevo[i] - piso) * banda_viva.OLVIDO_MIN, delta=1.0)
+        self.assertGreater(viejo[i] - piso, 10)         # sigue a la vista
+        j = int(round((5800 - banda_viva.DESDE) / escaner.PASO_MHZ))
+        self.assertAlmostEqual(viejo[j], nuevo[j], delta=0.5)
+
+    def test_el_piso_sale_del_ruido_aunque_haya_portadoras(self):
+        b = banda_viva.BandaViva()
+        for c in (5658.0, 5695.0, 5732.0):
+            b.poner_salto(c, self.espectro(joroba=30), 0.0)
+        b.poner_salto(5800.0, self.espectro(), 0.0)
+        b.poner_salto(5900.0, self.espectro(), 0.0)
+        _, piso = b.fila(0.0)
+        self.assertAlmostEqual(piso, -65.0, delta=1.0)
+
+
+class Normalizacion(unittest.TestCase):
+    def test_el_ruido_queda_oscuro_y_la_portadora_brillante(self):
+        piso = -65.0
+        n = banda_viva.niveles([piso, piso + 1, piso + 25, piso + 35, piso + 80, -float("inf")], piso)
+        self.assertLess(n[0], 40)
+        self.assertLess(n[1], 50)
+        self.assertGreater(n[2], 170)           # 25 dB sobre el ruido: bien visible
+        self.assertGreater(n[3], 230)           # el tope de la escala esta a ~35 dB
+        self.assertEqual(n[4], 255)
+        self.assertEqual(n[5], 0)               # lo no medido es fondo
+
+    def test_sigue_al_piso(self):
+        self.assertEqual(banda_viva.niveles([-40.0], -40.0), banda_viva.niveles([-65.0], -65.0))
+
+    def test_percentil(self):
+        self.assertEqual(banda_viva.percentil(list(range(100)), 0.1), 10)
+        self.assertIsNone(banda_viva.percentil([], 0.1))
 
 
 class Afc(unittest.TestCase):
@@ -405,6 +497,35 @@ class SinVentanaYAjustes(unittest.TestCase):
 @unittest.skipUnless(shutil.which("xvfb-run"), "hace falta xvfb-run")
 class Interfaz(unittest.TestCase):
     """La ventana, en un X virtual (nunca en la pantalla real)."""
+
+    def test_banda_viva_con_video_marca_el_canal_y_avanza_sola(self):
+        codigo = f"""
+import sys, tkinter as tk
+sys.path.insert(0, {str(ayuda.RAIZ)!r})
+from app.ui import tema
+from app.ui.espectro import PanelEspectro
+raiz = tk.Tk(); raiz.geometry("900x300"); tema.cargar_fuentes()
+p = PanelEspectro(raiz, lambda mhz: None); p.pack(fill="both", expand=True)
+raiz.update()
+p.poner_sintonizado(5658, "R"); p.poner_modo("banda")
+bins = [-65.0 + (30 if abs(i - 512) < 300 else 0) for i in range(1024)]
+p.mostrar_vivo(5658.0, bins)
+p.poner_canal(5732.0, bins)
+p.poner_video(True)
+p.avanzar(100.0); p.avanzar(100.1); p.avanzar(100.3)     # la segunda no toca: faltan 0.25 s
+raiz.update()
+assert p.historia.imagen.getpixel((p._x(5658) - 46, 0)) > 100, "la portadora tiene que verse"
+assert p.historia.imagen.getpixel((p._x(5800) - 46, 0)) == 0, "lo no medido es fondo"
+assert p.historia.imagen.getpixel((p._x(5658) - 46, 5)) == 0, "dos filas de 2 px, la tercera no existe"
+assert p.find_withtag("senales"), "con video se marca el canal sintonizado"
+assert p._marcas == [], "el sintonizado no se elige con click"
+p.poner_video(False)
+assert not p.find_withtag("senales")
+print("ok")
+"""
+        r = subprocess.run(["xvfb-run", "-a", "-s", "-screen 0 1600x900x24", sys.executable, "-c", codigo],
+                           capture_output=True, text=True, timeout=60)
+        self.assertIn("ok", r.stdout, r.stderr[-1500:])
 
     def test_escaneo_desde_la_ventana(self):
         with tempfile.TemporaryDirectory() as d:

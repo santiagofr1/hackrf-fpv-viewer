@@ -1,21 +1,26 @@
 """Panel inferior: una cascada (waterfall) grande con el eje de frecuencias y los canales marcados.
 Vista Ventana: lo que ve la radio alrededor de la frecuencia sintonizada, una fila por espectro.
-Vista Banda: toda la banda; cada escaneo completo agrega una fila (la mas nueva arriba) y las
-senales halladas en el ultimo se marcan para sintonizarlas con un click."""
+Vista Banda: toda la banda, siempre viva: cada 0.25 s se arma una fila (la mas nueva arriba) con
+lo ultimo medido en cada frecuencia (la ventana sintonizada, los canales que mide el medidor sin
+cortar el video y los escaneos completos). Las senales halladas se marcan para sintonizarlas
+con un click, y con video tambien se marca el canal sintonizado."""
+import time
 import tkinter as tk
 
 from . import tema as T
 from .cascada import Cascada, columnas
 from .widgets import Segmentado
-from ..nucleo import canales
+from ..nucleo import banda as banda_viva, canales
+from ..nucleo.escaner import Senal
 
 ALTO_MIN = 170
 X0, DER = 46, 16            # margen izquierdo y derecho
 CAB = 34                    # alto de la cabecera (rango y selector de vista)
 Y0 = CAB + 16               # donde empiezan las marcas de canal (arriba de la cascada)
 BAJO = 24                   # espacio bajo la cascada para los numeros del eje
-RANGO_DB = 50.0             # la escala de colores va de piso-3 a piso+47 dB
-FILAS_BANDA = 8             # alto en pixeles de cada escaneo en la cascada de la banda
+FILAS_BANDA = 2             # alto en pixeles de cada fila de la cascada de la banda
+CADA_FILA = 0.25            # segundos entre filas de la banda (4 por segundo)
+PERCENTIL_VIVO = 0.05       # el ruido de la ventana en vivo (la portadora ocupa casi toda)
 SUAVE = 0.12                # filtro del piso de ruido mostrado
 VISTAS = ("Window", "Band")
 
@@ -35,7 +40,10 @@ class PanelEspectro(tk.Canvas):
         self.piso = None
         self.cascada = None             # vista Ventana
         self.historia = None            # vista Banda
-        self._rango_banda = None
+        self.compuesta = banda_viva.BandaViva()
+        self.con_video = False
+        self._vivo = None               # ultimo espectro de la ventana, aun sin pasar a la banda
+        self._ultima_fila = 0.0
         self._marcas = []               # (x, mhz) de las senales marcadas
         self._firma_eje = None
         self.selector = Segmentado(self, list(VISTAS), VISTAS[0], self._elegir, 170, 28)
@@ -62,18 +70,33 @@ class PanelEspectro(tk.Canvas):
             self._pintar_todo()
 
     def poner_barrido(self, perfil, senales):
-        """Un escaneo completo: agrega una fila a la cascada de la banda."""
-        f0, paso, db = perfil
-        rango = (round(f0, 1), len(db))
-        if self.historia is not None:
-            if rango != self._rango_banda:
-                self.historia.vaciar()
-            cols = columnas(db, self.pw)
-            self.historia.agregar(self._niveles(cols, sorted(cols)[len(cols) // 5]), FILAS_BANDA)
-        self._rango_banda = rango
+        """Un escaneo completo: entra a la banda compuesta y se marcan sus senales."""
+        self.compuesta.poner_perfil(perfil[0], perfil[2], time.time())
         self.perfil, self.senales = perfil, senales
         self._firma_eje = None
         self._pintar_todo()
+
+    def poner_canal(self, centro, bins):
+        """Espectro de un canal que midio el medidor (sin cortar el video)."""
+        self.compuesta.poner_salto(centro, bins, time.time())
+
+    def poner_video(self, hay):
+        if hay != self.con_video:
+            self.con_video = hay
+            self._pintar_senales()
+
+    def avanzar(self, ahora=None):
+        """Agrega una fila a la cascada de la banda si ya toca (4 por segundo)."""
+        ahora = time.time() if ahora is None else ahora
+        if not self.ancho or ahora - self._ultima_fila < CADA_FILA:
+            return
+        self._ultima_fila = ahora
+        if self._vivo:
+            self.compuesta.poner_salto(*self._vivo, ahora)
+            self._vivo = None
+        r = self.compuesta.fila(ahora)
+        if r:
+            self.historia.agregar(banda_viva.niveles(columnas(r[0], self.pw), r[1]), FILAS_BANDA)
 
     # --- geometria ------------------------------------------------------
 
@@ -88,9 +111,6 @@ class PanelEspectro(tk.Canvas):
         arriba, abajo = self._arriba_abajo()
         self.cascada = Cascada(self.pw, abajo - arriba)
         self.historia = Cascada(self.pw, abajo - arriba)
-        self._rango_banda = None
-        if self.perfil:                 # el escaneo que habia se repinta como primera fila
-            self.poner_barrido(self.perfil, self.senales)
         self.delete("all")
         self.create_window(self.ancho - 16, 3, anchor="ne", window=self.selector)
         self._firma_eje = None
@@ -101,11 +121,8 @@ class PanelEspectro(tk.Canvas):
         return X0 + (mhz - a) / (b - a) * self.pw
 
     def _rango(self):
-        if self.modo == "banda" and self.perfil:
-            f0, paso, db = self.perfil
-            return f0, f0 + paso * len(db)
         if self.modo == "banda":
-            return 5620.0, 5960.0
+            return self.compuesta.desde, self.compuesta.hasta
         c = self.centro if self.centro is not None else (self.sintonizado or 5800)
         return c - 8, c + 8
 
@@ -164,14 +181,19 @@ class PanelEspectro(tk.Canvas):
                 ultimo = x
 
     def _pintar_senales(self):
-        """Vista Banda: marca (con su frecuencia) cada senal del ultimo escaneo."""
+        """Vista Banda: marca (con su frecuencia) cada senal del ultimo escaneo y, con video, el
+        canal sintonizado."""
         self.delete("senales")
         self._marcas = []
-        if self.modo != "banda" or not self.perfil:
+        if self.modo != "banda" or not self.ancho:
             return
         abajo = self._arriba_abajo()[1]
         ultimo = -99
-        for s in self.senales:
+        propia = [Senal(self.sintonizado, 0, 0, None)] if self.con_video and self.sintonizado else []
+        for s in sorted(propia + list(self.senales), key=lambda s: s.mhz):
+            if s in propia:
+                if any(abs(o.mhz - s.mhz) < 3 for o in self.senales):
+                    continue
             x = self._x(s.mhz)
             self.create_line(x, Y0 + 14, x, abajo, fill=T.BIEN, dash=(2, 3), tags="senales")
             self.create_image(x, Y0 + 5, image=T.punto(10, T.BIEN), tags="senales")
@@ -179,18 +201,16 @@ class PanelEspectro(tk.Canvas):
                 self.create_text(x + 9, Y0 + 5, text=f"{s.mhz:.0f}", font=T.F["numero_chico"],
                                  fill=T.TEXTO, anchor="w", tags="senales")
                 ultimo = x
-            self._marcas.append((x, s.mhz))
+            if s not in propia:
+                self._marcas.append((x, s.mhz))
 
     # --- dibujo dinamico ----------------------------------------------
-
-    def _niveles(self, cols, piso):
-        """Valores 0-255 de la paleta para cada columna (dB sobre el ruido mostrado)."""
-        return bytes(int(max(0.0, min(255.0, (v - piso + 3) / RANGO_DB * 255))) for v in cols)
 
     def mostrar_vivo(self, centro, bins):
         """Un espectro nuevo de la ventana sintonizada (bins = dB por bin)."""
         if not self.ancho:
             return
+        self._vivo = (centro, bins)
         if centro != self.centro:
             self.centro = centro
             self._firma_eje = None
@@ -201,9 +221,9 @@ class PanelEspectro(tk.Canvas):
             return
         self._eje()
         cols = columnas(bins, self.pw)
-        piso = sorted(cols)[len(cols) // 5]
+        piso = banda_viva.percentil(cols, PERCENTIL_VIVO)
         self.piso = piso if self.piso is None else self.piso + SUAVE * (piso - self.piso)
-        self.cascada.agregar(self._niveles(cols, self.piso))
+        self.cascada.agregar(banda_viva.niveles(cols, self.piso))
 
     def _click(self, evento):
         if self.modo != "banda" or not Y0 - 6 <= evento.y < self._arriba_abajo()[1]:

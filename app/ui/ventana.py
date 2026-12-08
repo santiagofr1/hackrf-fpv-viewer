@@ -266,6 +266,10 @@ class Ventana(Escaneo, Sonido, Grabar):
             self._espectros_vistos = self.motor.espectros
             if self.motor.espectro:
                 self.panel_espectro.mostrar_vivo(*self.motor.espectro)
+        while self.motor.espectros_canal:
+            self.panel_espectro.poner_canal(*self.motor.espectros_canal.popleft())
+        self.panel_espectro.poner_video(hay_video)
+        self.panel_espectro.avanzar(ahora)
         self._novedades_escaneo(ahora)
         self._novedades_audio()
         if self.motor.niveles != self._niveles_vistos:

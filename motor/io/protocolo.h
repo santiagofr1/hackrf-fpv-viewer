@@ -23,7 +23,8 @@
  *                n u16, n x float32 dB respecto de plena escala. Son ESP_N=1024 bins que cubren
  *                centro +-8 MHz (15.625 kHz cada uno; el bin n/2 es el centro). En vivo se envia
  *                unas 17 veces por segundo, si se pidio con `espectro 1`. El modo 2 no trae bins
- *                (n = 0); indice < total significa que el escaneo se corto.
+ *                (n = 0); indice < total significa que el escaneo se corto. El modo 3 es el espectro de
+ *                un canal que mide el medidor (indice y total 0), una vez por canal y por ronda.
  *   'A' AFC:     activo u8, corrimiento float32 (Hz que se esta corrigiendo), cada 0.5 s
  *   'U' audio:   portadora u8 (1 si se detecta la subportadora; si no el PCM es silencio),
  *                PCM int16 little endian, mono, 48 kHz, unas 96 muestras por mensaje (2 ms de
@@ -88,6 +89,7 @@ void protocolo_grabacion(int estado, uint64_t bytes, uint32_t descartados, const
 #define PROTO_ESP_VIVO 0
 #define PROTO_ESP_SALTO 1
 #define PROTO_ESP_FIN 2
+#define PROTO_ESP_CANAL 3
 void protocolo_espectro(int modo, double centro, int indice, int total, const float *db, int n);
 void protocolo_afc(int activo, float offset_hz);
 void protocolo_audio(int portadora, const int16_t *pcm, int n);

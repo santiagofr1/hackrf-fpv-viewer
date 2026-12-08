@@ -2,6 +2,7 @@
 import math
 import struct
 from array import array
+from collections import deque
 import subprocess
 import threading
 from pathlib import Path
@@ -49,7 +50,7 @@ def calidad(datos):
 
 
 def espectro(datos):
-    """Mensaje 'S' -> (modo: 0 vivo, 1 salto del escaner, 2 fin; centro MHz; indice; total; dB por bin)."""
+    """Mensaje 'S' -> (modo: 0 vivo, 1 salto del escaner, 2 fin, 3 canal del medidor; centro MHz; indice; total; dB por bin)."""
     modo, centro, indice, total, n = struct.unpack_from("<BdBBH", datos)
     bins = array("f")
     bins.frombytes(datos[13:13 + 4 * n])
@@ -80,6 +81,7 @@ class Motor:
         self.grabacion = (0, 0, 0, "")      # ver grabacion()
         self.espectro = None    # (centro MHz, dB por bin) de la ventana sintonizada, el ultimo
         self.espectros = 0      # cuantos llegaron
+        self.espectros_canal = deque(maxlen=64)     # (centro MHz, dB por bin) de cada canal que mide el medidor
         self.afc = (False, 0.0)     # ver afc()
         self.barrido = []       # saltos [(centro MHz, dB por bin)] del escaneo en curso
         self.barrido_avance = (0, 0)    # (saltos hechos, total) del escaneo en curso
@@ -129,6 +131,8 @@ class Motor:
         if modo == 0:
             self.espectro = (centro, bins)
             self.espectros += 1
+        elif modo == 3:         # canal medido por el medidor, sin cortar el video
+            self.espectros_canal.append((centro, bins))
         elif modo == 1:
             if indice == 0:
                 self.barrido = []
