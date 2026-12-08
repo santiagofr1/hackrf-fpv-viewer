@@ -35,7 +35,6 @@ class VistaVideo(tk.Canvas):
         self.coords(self.imagen, x, y)
         self.coords(self.titulo, x + w // 2, y + h // 2 - 14)
         self.coords(self.detalle, x + w // 2, y + h // 2 + 18)
-        self.foto = None          
         if self.fuente is not None:
             self.mostrar(self.fuente)
 
@@ -51,8 +50,9 @@ class VistaVideo(tk.Canvas):
     def vaciar(self, titulo, detalle):
         """Sin video: negro con un mensaje."""
         self.fuente = None
+        # soltar la imagen del item antes de liberar la foto: si no, Tk falla
+        self.itemconfigure(self.imagen, image="", state="hidden")
         self.foto = None
-        self.itemconfigure(self.imagen, state="hidden")
         self.itemconfigure(self.titulo, text=titulo, state="normal")
         self.itemconfigure(self.detalle, text=detalle, state="normal")
 
